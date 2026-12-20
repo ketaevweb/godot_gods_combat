@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="BattleRules" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/BattleRules.gd" id="1_rules"]
+
+[resource]
+script = ExtResource("1_rules")
+start_ap = 4
+defend_ap_gain = 3
+max_ap = 10
+defend_damage_multiplier = 0.5
+defend_can_be_used_at_zero_ap = true
+one_action_per_turn = true
+rebuild_order_each_round = false
