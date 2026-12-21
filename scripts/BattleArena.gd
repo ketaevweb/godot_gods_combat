@@ -11,12 +11,23 @@ extends Node3D
 
 const RULES_PATH := "res://resources/rules/default_rules.tres"
 
+## Облёт камеры — часть заставки перехода (GameFlow). Конечная поза
+## совпадает с боевой в _setup_scene: после заставки кадр не «прыгает».
+const SWEEP_DURATION := 1.2
+const SWEEP_START := Vector3(-11.0, 9.0, 13.0)
+const SWEEP_END := Vector3(0.0, 11.0, 15.0)
+
 var bm: BattleManager
 var formation: Formation
 var players: Array[Combatant] = []
 var enemies: Array[Combatant] = []
 var battle_camera: Camera3D
 var _ui: BattleUI
+
+## Публичный доступ к UI для GameFlow (панель наград, сигнал закрытия).
+var ui: BattleUI:
+	get:
+		return _ui
 
 
 func _ready() -> void:
@@ -66,7 +77,10 @@ func _spawn_enemies() -> void:
 
 
 ## Внешний запуск боя (GameFlow): враги собраны по каталогу снаружи.
-func begin_battle(external_enemies: Array[Combatant]) -> void:
+## defer_first_turn = true — только подготовка (первый ход запустит GameFlow
+## после заставки через bm.begin_first_turn()); false (дефолт) — полный
+## старт, как раньше (отдельно запущенная BattleArena.tscn).
+func begin_battle(external_enemies: Array[Combatant], defer_first_turn: bool = false) -> void:
 	for c in enemies:
 		c.queue_free()
 	enemies.clear()
@@ -74,7 +88,34 @@ func begin_battle(external_enemies: Array[Combatant]) -> void:
 		add_child(c)
 		enemies.append(c)
 	_ui.rebuild_panels(players, enemies)
-	bm.start_battle(players, enemies, formation)
+	if defer_first_turn:
+		bm.prepare_battle(players, enemies, formation)
+	else:
+		bm.start_battle(players, enemies, formation)
+
+
+## Облёт камеры над подготовленной ареной — часть заставки перехода
+## (порядок у GameFlow: fade_in → begin_battle(defer) → sweep → fade_out
+## → begin_first_turn). В headless мгновенно ставит финальную позицию:
+## логика тестов не зависит от анимации.
+func play_camera_sweep() -> void:
+	if battle_camera == null:
+		return
+	_set_camera_sweep_pos(SWEEP_START)
+	if DisplayServer.get_name() == "headless":
+		_set_camera_sweep_pos(SWEEP_END)
+		return
+	var t := create_tween()
+	t.tween_method(_set_camera_sweep_pos, SWEEP_START, SWEEP_END, SWEEP_DURATION) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	await t.finished
+
+
+func _set_camera_sweep_pos(p: Vector3) -> void:
+	if battle_camera == null:
+		return
+	battle_camera.global_position = p
+	battle_camera.look_at(Vector3(0, 1, 0))
 
 
 ## Включение/выключение арены при смене режима (GameFlow). UI скрывается

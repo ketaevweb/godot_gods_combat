@@ -27,6 +27,10 @@ var nav_agent: NavigationAgent3D
 
 
 func _ready() -> void:
+	# Группа «player»: PatrolEnemy находит игрока без жёсткой привязки
+	# к пути узла (в headless-тестах current_scene нет — поиск по пути
+	# ExplorationMode/Player не работает, группа работает везде).
+	add_to_group("player")
 	ensure_actions()
 	if get_node_or_null("NavAgentAnchor") == null:
 		# Агент «в ногах» капсулы (её центр — на 0.9 выше пола): путь строится

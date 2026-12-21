@@ -7,6 +7,8 @@ signal turn_ended(combatant: Combatant)
 signal action_resolved(actor: Combatant, action: ActionData, target: Combatant, effect: int)
 signal round_started(round_number: int)
 signal battle_ended(player_won: bool)
+## Мид-боевое пополнение (отложенные подкрепления патрулей, GameFlow).
+signal combatants_added(combatants: Array[Combatant])
 
 var rules: BattleRules
 var formation: Formation
@@ -44,7 +46,11 @@ func is_animating() -> bool:
 		return _action_sequence != null and _action_sequence.is_valid()
 
 
-func start_battle(players: Array[Combatant], enemies: Array[Combatant], p_formation: Formation) -> void:
+## Фаза подготовки: расстановка, инициализация, порядок ходов. НЕ эмитит
+## round_started/turn_started — используется заставкой перехода (экран ещё
+## чёрный, камера облетает арену, первый ход ещё не начался).
+func prepare_battle(players: Array[Combatant], enemies: Array[Combatant],
+				p_formation: Formation) -> void:
 		_kill_action_sequence()
 		formation = p_formation
 		combatants.clear()
@@ -64,8 +70,47 @@ func start_battle(players: Array[Combatant], enemies: Array[Combatant], p_format
 								c.display_name, "передний" if c.row == Combatant.Row.FRONT else "задний"])
 		_build_turn_order()
 		current_index = 0
+
+
+## Старт первого хода: эмитит round_started и открывает ход быстрейшего.
+## GameFlow вызывает это после заставки: до этого current_combatant == null,
+## perform_action отклоняется — клики в момент затемнения ничего не делают.
+func begin_first_turn() -> void:
+		if is_battle_over or turn_order.is_empty():
+				return
 		round_started.emit(round_number)
 		_begin_turn()
+
+
+func start_battle(players: Array[Combatant], enemies: Array[Combatant],
+				p_formation: Formation) -> void:
+		prepare_battle(players, enemies, p_formation)
+		begin_first_turn()
+
+
+## Мид-боевое добавление подкреплений (из GameFlow._on_battle_round —
+## в обработчике round_started). Новые бойцы инициализируются и ставятся
+## в свободные слоты формации; очередь пересобирается. current_index НЕ
+## трогаем: round_started эмитится в end_turn ДО сброса индекса — после
+## возврата из сигнала end_turn поставит current_index = 0 и _begin_turn
+## возьмёт turn_order[0] уже из пересобранной очереди (быстрейший из
+## новоприбывших может открыть раунд). Перезапись индекса здесь сломала
+## бы это.
+func add_combatants_late(new_combatants: Array[Combatant]) -> void:
+		if new_combatants.is_empty() or is_battle_over:
+				return
+		for c in new_combatants:
+				c.initialize(rules)
+				_seed[c] = combatants.size()
+				combatants.append(c)
+				if not formation.register(c):
+						push_warning("Formation: нет свободного слота для %s (%s ряд)" % [
+								c.display_name, "передний" if c.row == Combatant.Row.FRONT else "задний"])
+		# rebuild_order_each_round правит только пересборку В НАЧАЛЕ раунда;
+		# вставка подкрепления обязана обновить очередь один раз — иначе
+		# новые бойцы никогда не получат ход.
+		_build_turn_order()
+		combatants_added.emit(new_combatants)
 
 
 func _build_turn_order() -> void:

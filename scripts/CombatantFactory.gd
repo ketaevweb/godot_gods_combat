@@ -44,6 +44,11 @@ static func create(display_name: String, team: Combatant.Team, row: Combatant.Ro
 	c.max_hp = max_hp
 	c.speed = speed
 	c.actions = actions
+	if team == Combatant.Team.PLAYER:
+		# Прогресс персонажа (опыт/уровни/очки — GameFlow._grant_rewards).
+		# В демо создаётся на каждого нового игрока; перенос между боями —
+		# будущий шаг (GameFlow сможет подставлять сохранённый Resource).
+		c.progression = CharacterProgression.new()
 	if with_visual:
 		_attach_model_visual(c)
 	return c

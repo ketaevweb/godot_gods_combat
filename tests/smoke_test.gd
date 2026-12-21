@@ -46,6 +46,14 @@ func _initialize() -> void:
 		await _test_projectile_flight()
 		_test_instant_headless_path()
 		await _test_kaykit_clips()
+		await _test_patrol_enemy_moves_and_stops()
+		await _test_patrol_reinforcement()
+		await _test_patrol_alert_response()
+		await _test_patrol_delayed_reinforcement()
+		await _test_patrol_early_victory()
+		await _test_battle_transition()
+		await _test_rewards_progression()
+		await _test_rewards_loot_and_level_up()
 		# Прокрутка кадров: queue_free последних тестов должен отработать
 		# до выхода, иначе рендер-сервер рапортует об утечках при выходе.
 		for i in range(5):
@@ -447,25 +455,37 @@ func _test_formation_tween_independent() -> void:
 				"второй боец доехал до своего слота")
 
 
-## --- 16. Мир: исследование → бой → возврат (GameFlow + триггеры). ---
+## --- 16. Мир: исследование → бой → возврат (GameFlow + патрули). ---
 func _test_world_flow() -> void:
-		print("\n-- Мир: исследование → бой → возврат --")
+		print("\n-- Мир: исследование → бой → возврат (патруль) --")
 		var packed := load("res://scenes/World.tscn") as PackedScene
 		check(packed != null, "World.tscn загружается")
 		if packed == null:
 				return
 		var world := packed.instantiate()
 		root.add_child(world)
+		for i in range(3):
+				await physics_frame
 		var flow: GameFlow = world.get_node("GameFlow")
 		var arena: BattleArena = world.get_node("BattleArena")
 		var player: PlayerExploration = world.get_node("ExplorationMode/Player")
-		var camp: BattleTrigger = world.get_node("ExplorationMode/BattleTriggers/GoblinCamp")
-		var shrine: BattleTrigger = world.get_node("ExplorationMode/BattleTriggers/ShamanShrine")
+		var container := world.get_node_or_null("ExplorationMode/PatrolEnemies")
+		check(container != null, "контейнер PatrolEnemies создан процедурно")
+		if container == null:
+				world.queue_free()
+				return
+		var patrol_c: PatrolEnemy = container.get_node_or_null("PatrolC")
+		check(patrol_c != null, "PatrolC (одиночный бугай) существует")
+		if patrol_c == null:
+				world.queue_free()
+				return
 
 		check(flow.state == GameFlow.State.EXPLORATION, "старт: режим исследования")
 		check(not arena.visible and arena.bm.combatants.is_empty(), "арена скрыта, бой не запущен")
 
-		# WASD-движение: зажимаем «вперёд» и даём поработать физике.
+		# WASD-движение в безопасном углу (вдали от маршрутов патрулей).
+		player.global_position = Vector3(0, 0.9, 20)
+		await physics_frame
 		var start_pos := player.global_position
 		Input.action_press("move_forward")
 		for i in range(30):
@@ -473,20 +493,23 @@ func _test_world_flow() -> void:
 		Input.action_release("move_forward")
 		check(player.global_position.distance_to(start_pos) > 1.0, "игрок перемещается (WASD)")
 
-		# Вход в зону врага — GameFlow переключает в бой.
-		player.global_position = camp.global_position + Vector3(0.5, 0, 0.5)
+		# Вход в aggro-радиус изолированного PatrolC: соседей в радиусе нет,
+		# бой только с бугаем (4 игрока + 1 враг).
+		player.global_position = patrol_c.global_position + Vector3(0.5, 0.9, 0.5)
 		for i in range(30):
 				await physics_frame
-		check(flow.state == GameFlow.State.BATTLE, "вход в зону врага включает бой")
-		check(arena.visible and arena.bm.combatants.size() == 4 + camp.enemy_group.size(),
-				"арена активна, враги собраны по каталогу (%d)" % camp.enemy_group.size())
+		check(flow.state == GameFlow.State.BATTLE, "вход в aggro-радиус включает бой")
+		check(arena.visible, "арена активна")
+		check(arena.bm.combatants.size() == 4 + patrol_c.enemy_group.size(),
+				"враги собраны из группы патруля (%d бойцов)" % arena.bm.combatants.size())
 
-		# Повторный запрос во время боя игнорируется.
-		shrine.battle_requested.emit(shrine.enemy_group, shrine)
-		check(flow.state == GameFlow.State.BATTLE and arena.bm.combatants.size() == 4 + camp.enemy_group.size(),
-				"запрос боя во время боя игнорируется")
+		# Повторная агрессия во время боя игнорируется (гейт по состоянию).
+		var patrol_a: PatrolEnemy = container.get_node_or_null("PatrolA")
+		if patrol_a != null:
+				patrol_a.aggro.emit(player, patrol_a)
+		check(flow.state == GameFlow.State.BATTLE, "повторный aggro во время боя игнорируется")
 
-		# Победа: убиваем врагов и закрываем ход — ждём баннер и возврат.
+		# Победа: убиваем врагов и закрываем ход — награды, патруль удалён.
 		for c in arena.bm.combatants:
 				if c.team == Combatant.Team.ENEMY:
 						c.take_damage(99999)
@@ -494,8 +517,7 @@ func _test_world_flow() -> void:
 		await create_timer(flow.victory_banner_delay + 0.4).timeout
 		check(flow.state == GameFlow.State.EXPLORATION, "победа возвращает в исследование")
 		check(not arena.visible, "арена скрыта после победы")
-		check(not is_instance_valid(camp), "one_shot-триггер удалён после победы")
-		check(is_instance_valid(shrine), "повторяемый триггер остался")
+		check(not is_instance_valid(patrol_c), "побеждённый патруль удалён из мира")
 		world.queue_free()
 
 
@@ -698,17 +720,17 @@ func _test_world_defeat() -> void:
 		var packed := load("res://scenes/World.tscn") as PackedScene
 		var world := packed.instantiate()
 		root.add_child(world)
+		for i in range(3):
+				await physics_frame
 		var flow: GameFlow = world.get_node("GameFlow")
 		var arena: BattleArena = world.get_node("BattleArena")
 		var player: PlayerExploration = world.get_node("ExplorationMode/Player")
-		var camp: BattleTrigger = world.get_node("ExplorationMode/BattleTriggers/GoblinCamp")
-		for i in range(3):
-				await physics_frame
+		var patrol_c: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolC")
 
-		player.global_position = camp.global_position
+		player.global_position = patrol_c.global_position + Vector3(0.5, 0.9, 0.5)
 		for i in range(30):
 				await physics_frame
-		check(flow.state == GameFlow.State.BATTLE, "вход в зону врага включает бой")
+		check(flow.state == GameFlow.State.BATTLE, "вход в aggro-радиус включает бой")
 		check(current_scene == null, "headless: current_scene нет (reload недоступен)")
 
 		for c in arena.bm.combatants:
@@ -721,6 +743,8 @@ func _test_world_defeat() -> void:
 				"поражение в headless возвращает EXPLORATION (не застревает в TRANSITION)")
 		check(not arena.visible, "арена скрыта после поражения")
 		check(world.get_node("ExplorationMode").visible, "исследование видно после поражения")
+		check(is_instance_valid(patrol_c) and not patrol_c.is_aggro_triggered(),
+				"патруль сбросил aggro и остался в мире")
 		world.queue_free()
 
 
@@ -976,3 +1000,284 @@ func _test_kaykit_clips() -> void:
 		check(capsule.animator == null, "у капсулы-фолбэка плеера нет (клипы не нужны)")
 		c.queue_free()
 		capsule.queue_free()
+
+
+## --- 26. Патруль: движение по маршруту и остановка при агрессии. ---
+func _test_patrol_enemy_moves_and_stops() -> void:
+		print("\n-- Патруль: движение и остановка на aggro --")
+		var packed := load("res://scenes/World.tscn") as PackedScene
+		var world := packed.instantiate()
+		root.add_child(world)
+		for i in range(3):
+				await physics_frame
+		var player: PlayerExploration = world.get_node("ExplorationMode/Player")
+		var patrol_a: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolA")
+		# Игрок в безопасном углу — не мешает патрулю.
+		player.global_position = Vector3(0, 0.9, 20)
+		await physics_frame
+
+		var pos_before := patrol_a.global_position
+		for i in range(90):
+				await physics_frame
+		var moved := patrol_a.global_position.distance_to(pos_before)
+		check(moved > 0.5, "патруль двигается по маршруту (%.2f м за 1.5 с)" % moved)
+
+		# Агрессия: игрок в радиусе — патруль замирает и просит GameFlow о бое.
+		player.global_position = patrol_a.global_position + Vector3(1, 0.9, 0)
+		for i in range(3):
+				await physics_frame
+		check(patrol_a.is_aggro_triggered(), "aggro сработал (флаг установлен)")
+		var pos_after := patrol_a.global_position
+		for i in range(60):
+				await physics_frame
+		var drift := patrol_a.global_position.distance_to(pos_after)
+		check(drift < 0.1, "после aggro патруль не двигается (дрейф %.2f м)" % drift)
+		world.queue_free()
+
+
+## --- 27. Сбор группы: сосед в reinforcement_radius идёт отложенным
+## подкреплением, сосед за радиусом остаётся патрулировать. ---
+func _test_patrol_reinforcement() -> void:
+		print("\n-- Патруль: сбор группы по reinforcement_radius --")
+		var close := await _run_patrol_case(5.0)
+		var far := await _run_patrol_case(30.0)
+		check(bool(close["started"]) and int(close["combatants"]) == 6,
+				"близко: бой с группой A (4 игрока + 2 гоблина), получено %d" % int(close["combatants"]))
+		check(int(close["pending"]) == 1,
+				"сосед в радиусе — отложенное подкрепление (pending %d)" % int(close["pending"]))
+		check(bool(far["started"]) and int(far["combatants"]) == 6,
+				"далеко: бой только с группой A (%d бойцов)" % int(far["combatants"]))
+		check(int(far["pending"]) == 0,
+				"сосед за радиусом — подкрепления нет (pending %d)" % int(far["pending"]))
+
+
+## Замораживаем A и B, расставляем, отпускаем A: агрессия → сбор группы.
+## Возвращает {started, combatants, pending} в момент старта боя.
+func _run_patrol_case(separation: float) -> Dictionary:
+		var packed := load("res://scenes/World.tscn") as PackedScene
+		var world := packed.instantiate()
+		root.add_child(world)
+		for i in range(3):
+				await physics_frame
+		var flow: GameFlow = world.get_node("GameFlow")
+		var arena: BattleArena = world.get_node("BattleArena")
+		var player: PlayerExploration = world.get_node("ExplorationMode/Player")
+		var patrol_a: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolA")
+		var patrol_b: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolB")
+		patrol_a.set_physics_process(false)
+		patrol_b.set_physics_process(false)
+		patrol_a.global_position = Vector3(0, 0, 0)
+		patrol_b.global_position = Vector3(separation, 0, 0)
+		player.global_position = Vector3(1, 0.9, 0)
+		patrol_a.set_physics_process(true)
+		for i in range(5):
+				await physics_frame
+		var result := {
+				"started": flow.state == GameFlow.State.BATTLE,
+				"combatants": arena.bm.combatants.size(),
+				"pending": flow._pending_reinforcements.size(),
+		}
+		world.queue_free()
+		return result
+
+
+## --- 28. Path-check подкрепления: близкая цель — ответит, далёкая — нет. ---
+func _test_patrol_alert_response() -> void:
+		print("\n-- Патруль: path-check и ETA --")
+		var packed := load("res://scenes/World.tscn") as PackedScene
+		var world := packed.instantiate()
+		root.add_child(world)
+		for i in range(10):
+				await physics_frame
+		var patrol_a: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolA")
+		var close_loc := patrol_a.global_position + Vector3(5, 0, 0)
+		var resp: Dictionary = patrol_a.alert_to_battle(close_loc)
+		check(bool(resp["will_respond"]), "близкая цель (5 м): патруль ответит")
+		check(int(resp["eta_rounds"]) >= 2,
+				"ETA не меньше min_reinforcement_round (получено %d)" % int(resp["eta_rounds"]))
+		check(float(resp["path_length"]) > 4.5 and float(resp["path_length"]) < 6.5,
+				"путь ≈ 5 м по навмешу (%.2f м)" % float(resp["path_length"]))
+		var far_loc := patrol_a.global_position + Vector3(40, 0, 40)
+		var resp_far: Dictionary = patrol_a.alert_to_battle(far_loc)
+		check(not bool(resp_far["will_respond"]),
+				"далёкая цель: путь > max_reinforcement_path — отказ")
+		world.queue_free()
+
+
+## --- 29. Отложенное подкрепление: раунд 1 — группа A; раунд 2 — B прибыл. ---
+func _test_patrol_delayed_reinforcement() -> void:
+		print("\n-- Патруль: подкрепление с задержкой --")
+		var packed := load("res://scenes/World.tscn") as PackedScene
+		var world := packed.instantiate()
+		root.add_child(world)
+		for i in range(3):
+				await physics_frame
+		var flow: GameFlow = world.get_node("GameFlow")
+		var arena: BattleArena = world.get_node("BattleArena")
+		var player: PlayerExploration = world.get_node("ExplorationMode/Player")
+		var patrol_a: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolA")
+		var patrol_b: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolB")
+		patrol_a.set_physics_process(false)
+		patrol_b.set_physics_process(false)
+		patrol_a.global_position = Vector3(0, 0, 0)
+		patrol_b.global_position = Vector3(5, 0, 0)   # путь ≈ 5 м → ETA 2 раунда
+		player.global_position = Vector3(1, 0.9, 0)
+		patrol_a.set_physics_process(true)
+		for i in range(5):
+				await physics_frame
+		check(flow.state == GameFlow.State.BATTLE, "бой начался с группой A")
+		var initial := arena.bm.combatants.size()
+		check(initial == 6, "раунд 1: 4 игрока + 2 гоблина A (получено %d)" % initial)
+
+		# Крутим ходы до раунда 2: игроки — end_turn, врагов ведёт EnemyAI.
+		var guard := 0
+		while arena.bm.round_number < 2 and guard < 600 and not arena.bm.is_battle_over:
+				guard += 1
+				var cc := arena.bm.current_combatant
+				if cc != null and cc.team == Combatant.Team.PLAYER:
+						arena.bm.end_turn()
+				await physics_frame
+		check(arena.bm.round_number >= 2 and not arena.bm.is_battle_over,
+				"раунд 2 наступил (кадров: %d)" % guard)
+		var post := arena.bm.combatants.size()
+		check(post == initial + 2,
+				"B прибыл в раунд 2 (гоблин + шаман): %d → %d" % [initial, post])
+		check(flow._pending_reinforcements.is_empty(), "очередь подкреплений пуста")
+		world.queue_free()
+
+
+## --- 30. Ранняя победа: отложенное подкрепление отменяется, патруль жив. ---
+func _test_patrol_early_victory() -> void:
+		print("\n-- Патруль: ранняя победа отменяет подкрепление --")
+		var packed := load("res://scenes/World.tscn") as PackedScene
+		var world := packed.instantiate()
+		root.add_child(world)
+		for i in range(3):
+				await physics_frame
+		var flow: GameFlow = world.get_node("GameFlow")
+		var arena: BattleArena = world.get_node("BattleArena")
+		var player: PlayerExploration = world.get_node("ExplorationMode/Player")
+		var patrol_a: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolA")
+		var patrol_b: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolB")
+		patrol_a.set_physics_process(false)
+		patrol_b.set_physics_process(false)
+		patrol_a.global_position = Vector3(0, 0, 0)
+		patrol_b.global_position = Vector3(5, 0, 0)
+		player.global_position = Vector3(1, 0.9, 0)
+		patrol_a.set_physics_process(true)
+		for i in range(5):
+				await physics_frame
+		check(flow.state == GameFlow.State.BATTLE, "бой начался")
+		check(flow._pending_reinforcements.size() == 1, "B — отложенное подкрепление")
+
+		# Добиваем группу A в раунде 1 — бой кончается раньше ETA B (2 раунда).
+		for c in arena.bm.combatants:
+				if c.team == Combatant.Team.ENEMY:
+						c.take_damage(99999)
+		arena.bm.end_turn()
+		check(arena.bm.is_battle_over, "бой окончен в раунде 1 (B не успел)")
+		await create_timer(flow.victory_banner_delay + 0.4).timeout
+		check(flow.state == GameFlow.State.EXPLORATION, "возврат в исследование")
+		check(not is_instance_valid(patrol_a), "побеждённый PatrolA удалён")
+		check(is_instance_valid(patrol_b), "PatrolB жив (не успел вступить в бой)")
+		check(not patrol_b.is_aggro_triggered(), "PatrolB в обычном состоянии (не aggro)")
+		check(flow._pending_reinforcements.is_empty(), "очередь подкреплений очищена")
+		world.queue_free()
+
+
+## --- 31. Заставка перехода: затемнение + эмблема; облёт камеры. ---
+func _test_battle_transition() -> void:
+		print("\n-- Заставка перехода --")
+		var tr := BattleTransition.new()
+		root.add_child(tr)
+		await process_frame
+		check(tr.get_child_count() >= 2, "заставка создала ColorRect и эмблему")
+		var rect: ColorRect = null
+		for ch in tr.get_children():
+				if ch is ColorRect:
+						rect = ch
+						break
+		check(rect != null, "ColorRect найден")
+		if rect != null:
+				check(rect.anchor_right == 1.0 and rect.anchor_bottom == 1.0,
+						"ColorRect растянут на якорях 0..1")
+		await tr.fade_in()
+		if rect != null:
+				check(rect.color.a >= 0.99,
+						"после fade_in экран чёрен (alpha=%.2f)" % rect.color.a)
+		await tr.fade_out()
+		if rect != null:
+				check(rect.color.a <= 0.01,
+						"после fade_out экран прозрачен (alpha=%.2f)" % rect.color.a)
+		tr.queue_free()
+
+		# Облёт: в headless мгновенно ставит финальную позицию камеры.
+		var packed := load("res://scenes/BattleArena.tscn") as PackedScene
+		var arena := packed.instantiate()
+		arena.auto_start = false
+		root.add_child(arena)
+		await physics_frame
+		await arena.play_camera_sweep()
+		var p := arena.battle_camera.global_position
+		check(p.distance_to(Vector3(0, 11, 15)) < 0.5,
+				"камера после облёта в финальной позе (%.1f, %.1f, %.1f)" % [p.x, p.y, p.z])
+		arena.queue_free()
+
+
+## --- 32. Прогрессия: опыт → уровень → очки характеристик. ---
+func _test_rewards_progression() -> void:
+		print("\n-- Прогрессия: опыт и уровень --")
+		var p := CharacterProgression.new()
+		var r := p.add_experience(60)
+		check(not bool(r["leveled_up"]) and p.level == 1,
+				"60 опыта: порог 100 не достигнут")
+		r = p.add_experience(60)
+		check(bool(r["leveled_up"]) and p.level == 2,
+				"120 опыта: уровень 2")
+		check(p.attribute_points == 5 and int(r["points_gained"]) == 5,
+				"за уровень +5 очков характеристик")
+		check(p.experience == 20, "опыт переносится на следующий порог (20)")
+		check(p.spend_point("strength") and int(p.attributes["strength"]) == 6
+						and p.attribute_points == 4, "очко тратится на атрибут")
+		check(not p.spend_point("нет_такого"), "неизвестный атрибут отклонён")
+
+
+## --- 33. Награды после боя: опыт, лут в инвентарь, удаление патруля. ---
+func _test_rewards_loot_and_level_up() -> void:
+		print("\n-- Награды после боя --")
+		var packed := load("res://scenes/World.tscn") as PackedScene
+		var world := packed.instantiate()
+		root.add_child(world)
+		for i in range(3):
+				await physics_frame
+		var flow: GameFlow = world.get_node("GameFlow")
+		var arena: BattleArena = world.get_node("BattleArena")
+		var player: PlayerExploration = world.get_node("ExplorationMode/Player")
+		var patrol_c: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolC")
+		# Гарантированный лут для детерминизма (шанс бугая 0.8 — ГСЧ):
+		# тест проверяет механику начисления, а не случайность.
+		flow.enemy_catalog["brute"]["loot"] = [
+				{"item": "test_hide", "chance": 1.0, "amount": 2}]
+		player.global_position = patrol_c.global_position + Vector3(0.5, 0.9, 0.5)
+		for i in range(30):
+				await physics_frame
+		check(flow.state == GameFlow.State.BATTLE, "бой начался (aggro бугая)")
+
+		for c in arena.bm.combatants:
+				if c.team == Combatant.Team.ENEMY:
+						c.take_damage(99999)
+		arena.bm.end_turn()
+		await create_timer(flow.victory_banner_delay + 0.4).timeout
+		check(flow.state == GameFlow.State.EXPLORATION, "возврат в исследование")
+		var progression_seen := false
+		for c in arena.bm.combatants:
+				if c.team == Combatant.Team.PLAYER and c.progression != null:
+						progression_seen = true
+						check(c.progression.experience == 60,
+								"%s получил 60 опыта бугая (%d)" % [
+										c.display_name, c.progression.experience])
+		check(progression_seen, "у игроков есть прогрессия")
+		check(flow.inventory.count("test_hide") == 2,
+				"лут в инвентаре: test_hide ×2 (%d)" % flow.inventory.count("test_hide"))
+		check(not is_instance_valid(patrol_c), "побеждённый патруль удалён")
+		world.queue_free()

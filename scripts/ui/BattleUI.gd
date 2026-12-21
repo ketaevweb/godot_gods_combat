@@ -3,6 +3,8 @@ extends CanvasLayer
 ## UI боя: панели бойцов (HP/AP/защита), меню действий, журнал, баннер конца
 ## боя и — по флагу debug_mode — отладочная панель калибровки правил.
 
+signal rewards_closed
+
 var bm: BattleManager
 var arena: Node
 var menu: ActionMenu
@@ -17,6 +19,8 @@ var _player_column: VBoxContainer
 var _enemy_column: VBoxContainer
 var _last_active: Combatant = null
 var _ui_root: Control
+## Текущая панель наград (null — нет); новая постройка освобождает старую.
+var _rewards_panel: PanelContainer = null
 ## false — арена в интеграции с GameFlow: кнопка «Новый бой» не нужна,
 ## после боя мир сам возвращается в исследование.
 var restart_enabled: bool = true
@@ -35,6 +39,7 @@ func setup(p_bm: BattleManager, players: Array[Combatant], enemies: Array[Combat
 	_connect_once(bm.round_started, _on_round_started)
 	_connect_once(bm.action_resolved, _on_action_resolved)
 	_connect_once(bm.battle_ended, _on_battle_ended)
+	_connect_once(bm.combatants_added, _on_combatants_added)
 	if debug_panel != null:
 		debug_panel.setup(bm.rules)
 		_connect_once(debug_panel.restart_requested, _on_restart_requested)
@@ -177,6 +182,92 @@ func _on_action_resolved(actor: Combatant, action: ActionData, target: Combatant
 	if not bm.rules.one_action_per_turn and not bm.is_battle_over \
 			and bm.current_combatant != null and bm.current_combatant.team == Combatant.Team.PLAYER:
 		menu.open(bm.current_combatant)
+
+
+## Мид-боевое подкрепление: панели новых бойцов + строка в журнале.
+func _on_combatants_added(new_combatants: Array[Combatant]) -> void:
+	var names: Array[String] = []
+	for c in new_combatants:
+		var panel := CombatantPanel.new()
+		if c.team == Combatant.Team.PLAYER:
+			_player_column.add_child(panel)
+		else:
+			_enemy_column.add_child(panel)
+		panel.setup(c)
+		panels.append(panel)
+		names.append(c.display_name)
+	_append_log("Подкрепление прибыло: %s!" % ", ".join(names))
+
+
+## Панель наград победы (вызывает GameFlow._grant_rewards). Кнопка
+## «Продолжить» эмитит rewards_closed — GameFlow после этого возвращает
+## исследование (в headless сигнал не ждётся: тесты не кликают).
+func show_rewards(total_xp: int, loot: Array[Dictionary],
+		level_results: Array[Dictionary]) -> void:
+	menu.close()
+	if _rewards_panel != null:
+		_rewards_panel.queue_free()
+	var panel := PanelContainer.new()
+	_style_panel(panel, Color(0.08, 0.09, 0.13, 0.95))
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	panel.add_child(box)
+
+	var title := Label.new()
+	title.text = "ПОБЕДА — НАГРАДЫ"
+	title.add_theme_font_size_override("font_size", 26)
+	title.modulate = Color(0.55, 1.0, 0.55)
+	box.add_child(title)
+
+	var xp_label := Label.new()
+	xp_label.text = "Опыт: +%d каждому герою" % total_xp
+	box.add_child(xp_label)
+
+	for entry in level_results:
+		var c: Combatant = entry["combatant"]
+		var res: Dictionary = entry["result"]
+		var lbl := Label.new()
+		if bool(res["leveled_up"]):
+			lbl.text = "%s: УРОВЕНЬ %d (+%d очков характеристик)" % [
+				c.display_name, c.progression.level, int(res["points_gained"])]
+			lbl.modulate = Color(1.0, 0.85, 0.35)
+		else:
+			lbl.text = "%s: +%d опыта (до уровня %d: %d)" % [
+				c.display_name, total_xp, c.progression.level + 1,
+				c.progression.experience_to_next - c.progression.experience]
+		box.add_child(lbl)
+
+	if loot.is_empty():
+		var no_loot := Label.new()
+		no_loot.text = "Добычи нет."
+		no_loot.modulate = Color(0.6, 0.6, 0.6)
+		box.add_child(no_loot)
+	else:
+		var loot_title := Label.new()
+		loot_title.text = "Добыча:"
+		loot_title.modulate = Color(0.8, 0.9, 1.0)
+		box.add_child(loot_title)
+		for entry in loot:
+			var l := Label.new()
+			l.text = "• %s ×%d" % [String(entry.get("name", entry["item"])),
+				int(entry["amount"])]
+			box.add_child(l)
+
+	var close := Button.new()
+	close.text = "Продолжить"
+	close.pressed.connect(_on_rewards_closed)
+	box.add_child(close)
+
+	_ui_root.add_child(panel)
+	_anchor_region(panel, 0.5, 0.5, 0.5, 0.5, -220, -170, 220, 170)
+	_rewards_panel = panel
+
+
+func _on_rewards_closed() -> void:
+	if _rewards_panel != null:
+		_rewards_panel.queue_free()
+		_rewards_panel = null
+	rewards_closed.emit()
 
 
 func _on_battle_ended(player_won: bool) -> void:

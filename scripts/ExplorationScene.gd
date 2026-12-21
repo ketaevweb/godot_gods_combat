@@ -12,6 +12,75 @@ func _ready() -> void:
 		_build_floor()
 		_build_props()
 		_build_navigation()
+		_remove_legacy_triggers()
+		_build_patrol_enemies()
+
+
+## Статичные зоны-триггеры (GoblinCamp / ShamanShrine из World.tscn) заменены
+## патрулирующими врагами: узлы сцены освобождаются на старте, .tscn править
+## не нужно. Сам BattleTrigger.gd остаётся в проекте как задел для «засад».
+func _remove_legacy_triggers() -> void:
+		var old := get_node_or_null("BattleTriggers")
+		if old != null:
+				old.queue_free()
+
+
+## Три патрульных отряда (маршруты и радиусы — README «Патрули и радиусы
+## агрессии»; все числа калибруются в одном месте):
+## A — юго-западный дозор (2 гоблина): с B «иногда сходится, иногда нет» —
+##     окно для «развести и победить по частям»;
+## B — центральный патруль (гоблин + шаман): шаман в заднем ряду;
+## C — одиночный бугай на востоке: изолирован, подкреплений не получает
+##     (контрольный случай «лёгкой добычи»).
+## Точки маршрутов обходят декорации: камень (-12,7) — южнее точки A2,
+## дерево (14,6) — севернее точки C2; угол B4 (4,2) убран от спавна игрока
+## (0,8) на 7.2 м — вне aggro-радиуса 6 м, бой на старте не срабатывает.
+func _build_patrol_enemies() -> void:
+		var container := Node3D.new()
+		container.name = "PatrolEnemies"
+		add_child(container)
+
+		var a := PatrolEnemy.new()
+		a.name = "PatrolA"
+		a.enemy_group = PackedStringArray(["goblin", "goblin"])
+		a.visual_name = "Гоблин"
+		a.patrol_points = PackedVector3Array([
+				Vector3(-15, 0, -5), Vector3(-10, 0, 3),
+				Vector3(-4, 0, -3), Vector3(-10, 0, -8),
+		])
+		a.patrol_speed = 1.5
+		a.aggro_radius = 6.0
+		a.reinforcement_radius = 11.0
+		a.position = a.patrol_points[0]
+		container.add_child(a)
+
+		var b := PatrolEnemy.new()
+		b.name = "PatrolB"
+		b.enemy_group = PackedStringArray(["goblin", "shaman"])
+		b.visual_name = "Шаман"
+		b.patrol_points = PackedVector3Array([
+				Vector3(0, 0, -5), Vector3(5, 0, -8),
+				Vector3(-3, 0, -10), Vector3(4, 0, 2),
+		])
+		b.patrol_speed = 1.5
+		b.aggro_radius = 6.0
+		b.reinforcement_radius = 11.0
+		b.position = b.patrol_points[0]
+		container.add_child(b)
+
+		var c := PatrolEnemy.new()
+		c.name = "PatrolC"
+		c.enemy_group = PackedStringArray(["brute"])
+		c.visual_name = "Бугай"
+		c.patrol_points = PackedVector3Array([
+				Vector3(12, 0, -5), Vector3(15, 0, 2), Vector3(8, 0, 8),
+		])
+		c.patrol_speed = 1.0
+		c.aggro_radius = 5.0
+		c.reinforcement_radius = 8.0
+		c.max_reinforcement_path = 15.0  # бугай «ленив», дальше не бегает
+		c.position = c.patrol_points[0]
+		container.add_child(c)
 
 
 func _build_environment() -> void:

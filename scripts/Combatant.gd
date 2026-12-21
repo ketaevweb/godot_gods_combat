@@ -32,6 +32,9 @@ var animator: AnimationPlayer = null
 ## Позиционный плеер боевых эффектов (создаётся лениво в play_sfx,
 ## только вне headless — дерево бойца в тестах не меняется).
 var sfx_player: AudioStreamPlayer3D = null
+## Прогресс персонажа (Resource): опыт/уровни/очки характеристик.
+## Только у игроков (ставит CombatantFactory); у врагов null.
+var progression: CharacterProgression = null
 
 
 func _ready() -> void:
@@ -175,6 +178,23 @@ func anim_run() -> void:
 
 func anim_die() -> void:
 		play_clip("general/Death_A")
+
+
+## Победа в бою: клип Victory/Cheer, если есть в анимационном паке (в General
+## KayKit его нет — там Idle/Death/Hit), иначе подпрыгивание твином.
+## Вызывает GameFlow после начисления наград; в headless твин безопасен.
+func anim_victory() -> void:
+		if animator != null:
+				for clip in ["general/Victory", "general/Cheer", "general/Cheer_A"]:
+						if animator.has_animation(clip):
+								animator.play(clip)
+								return
+		if visual != null:
+				var t := create_tween()
+				t.tween_property(visual, "position:y", visual.position.y + 0.3, 0.2) \
+						.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+				t.tween_property(visual, "position:y", visual.position.y, 0.25) \
+						.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
 
 ## Затухание визуала при смерти (и снятие при новом бою). visual — это не
