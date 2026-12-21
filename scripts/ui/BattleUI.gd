@@ -16,12 +16,17 @@ var restart_button: Button
 var _player_column: VBoxContainer
 var _enemy_column: VBoxContainer
 var _last_active: Combatant = null
+var _ui_root: Control
+## false — арена в интеграции с GameFlow: кнопка «Новый бой» не нужна,
+## после боя мир сам возвращается в исследование.
+var restart_enabled: bool = true
 
 
 func setup(p_bm: BattleManager, players: Array[Combatant], enemies: Array[Combatant],
-		p_arena: Node, debug_mode: bool = false) -> void:
+		p_arena: Node, debug_mode: bool = false, allow_restart: bool = true) -> void:
 	bm = p_bm
 	arena = p_arena
+	restart_enabled = allow_restart
 	_build_static(debug_mode)
 	menu.setup(bm)
 	_connect_once(menu.action_requested, _on_action_requested)
@@ -63,6 +68,7 @@ func _build_static(debug_mode: bool) -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
+	_ui_root = root
 
 	var top := HBoxContainer.new()
 	_anchor_region(top, 0.0, 0.0, 1.0, 0.0, 12, 10, -12, 46)
@@ -176,7 +182,7 @@ func _on_battle_ended(player_won: bool) -> void:
 	banner.text = "ПОБЕДА" if player_won else "ПОРАЖЕНИЕ"
 	banner.modulate = Color(0.45, 1.0, 0.45) if player_won else Color(1.0, 0.45, 0.45)
 	banner.visible = true
-	restart_button.visible = true
+	restart_button.visible = restart_enabled
 	_append_log("Бой окончен: %s." % ("победа" if player_won else "поражение"))
 
 
@@ -184,6 +190,13 @@ func _on_restart_requested() -> void:
 	if debug_panel != null:
 		debug_panel.apply_start_ap()
 	arena.restart_battle()
+
+
+## Показ/скрытие UI боя: GameFlow прячет арену между боями, а CanvasLayer
+## не скрывается через visible родителя-Node3D — прячем корень-Control.
+func set_ui_visible(v: bool) -> void:
+	if _ui_root != null:
+		_ui_root.visible = v
 
 
 ## Страховка от повторного вызова setup (дублированные подключения сигналов).

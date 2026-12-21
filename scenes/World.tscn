@@ -1,0 +1,57 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/ExplorationScene.gd" id="1_scene"]
+[ext_resource type="Script" path="res://scripts/PlayerExploration.gd" id="2_player"]
+[ext_resource type="Script" path="res://scripts/BattleTrigger.gd" id="3_trigger"]
+[ext_resource type="PackedScene" path="res://scenes/BattleArena.tscn" id="4_arena"]
+[ext_resource type="Script" path="res://scripts/GameFlow.gd" id="5_flow"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
+radius = 0.4
+height = 1.8
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_zone"]
+radius = 3.0
+
+[node name="World" type="Node3D"]
+
+[node name="ExplorationMode" type="Node3D" parent="."]
+script = ExtResource("1_scene")
+
+[node name="Player" type="CharacterBody3D" parent="ExplorationMode"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 8)
+script = ExtResource("2_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ExplorationMode/Player"]
+shape = SubResource("CapsuleShape3D_player")
+
+[node name="Head" type="Node3D" parent="ExplorationMode/Player"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
+
+[node name="Camera3D" type="Camera3D" parent="ExplorationMode/Player/Head"]
+current = true
+
+[node name="BattleTriggers" type="Node3D" parent="ExplorationMode"]
+
+[node name="GoblinCamp" type="Area3D" parent="ExplorationMode/BattleTriggers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 1, -6)
+script = ExtResource("3_trigger")
+enemy_group = PackedStringArray("goblin", "goblin", "brute")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ExplorationMode/BattleTriggers/GoblinCamp"]
+shape = SubResource("SphereShape3D_zone")
+
+[node name="ShamanShrine" type="Area3D" parent="ExplorationMode/BattleTriggers"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8, 1, -4)
+script = ExtResource("3_trigger")
+enemy_group = PackedStringArray("shaman", "goblin")
+one_shot = false
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ExplorationMode/BattleTriggers/ShamanShrine"]
+shape = SubResource("SphereShape3D_zone")
+
+[node name="BattleArena" parent="." instance=ExtResource("4_arena")]
+auto_start = false
+
+[node name="GameFlow" type="Node" parent="."]
+script = ExtResource("5_flow")

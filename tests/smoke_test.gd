@@ -34,7 +34,9 @@ func _initialize() -> void:
 	_test_ally_heal()
 	_test_multi_action_mode()
 	_test_ai_closes_turn_idempotently()
+	await _test_formation_tween_independent()
 	await _test_arena_scene()
+	await _test_world_flow()
 	print("\nИтог: провалов — %d" % failures)
 	quit(1 if failures > 0 else 0)
 
@@ -340,7 +342,7 @@ func _test_overkill_damage() -> void:
 	check(dmg == 5 and fragile.hp == 0, "при 5 HP и 20 урона теряется ровно 5 HP (не «-20»)")
 
 
-## --- 12. Лечение союзника: ITEM + ALLY требует и проходит выбор цели. ---
+## --- 12. Лечение союзника: ITEM + ALLY, полный HP исключается из целей. ---
 func _test_ally_heal() -> void:
 	print("\n-- Лечение союзника (ALLY) --")
 	var bm := _make_bm(BattleRules.new())
@@ -351,11 +353,19 @@ func _test_ally_heal() -> void:
 	var enemies: Array[Combatant] = [imp]
 	bm.start_battle(players, enemies, _new_formation())
 	check(ActionLibrary.ALLY_HEAL.needs_target(), "ALLY-предмет требует выбора цели")
-	var targets := bm.get_valid_targets(healer, ActionLibrary.ALLY_HEAL)
-	check(targets.has(tank) and targets.has(healer), "цели ALLY — живые союзники, включая себя")
+	# Все союзники на полном HP — лечить некого: целей нет, кнопка отключена.
+	check(bm.get_valid_targets(healer, ActionLibrary.ALLY_HEAL).is_empty(),
+		"полный HP исключён из целей лечения")
+	check(not bm.can_perform(healer, ActionLibrary.ALLY_HEAL),
+		"лечить некого — действие недоступно (can_perform = false)")
+	# Раненый союзник появляется в целях, полный — нет.
 	tank.hp = 30
+	var targets := bm.get_valid_targets(healer, ActionLibrary.ALLY_HEAL)
+	check(targets.has(tank) and not targets.has(healer),
+		"цели ALLY — только раненые союзники")
 	var ok := bm.perform_action(healer, ActionLibrary.ALLY_HEAL, tank)
-	check(ok and tank.hp == 30 + ActionLibrary.ALLY_HEAL.power, "лечение выбранного союзника применяется")
+	check(ok and tank.hp == 30 + ActionLibrary.ALLY_HEAL.power,
+		"лечение выбранного союзника применяется")
 
 
 ## --- 13. Режим нескольких действий: ход продолжается, бой заканчивается сразу. ---
@@ -398,3 +408,79 @@ func _test_ai_closes_turn_idempotently() -> void:
 	check(bm.current_combatant == hero, "ИИ закрыл свой ход после действия (ход не завис)")
 	ai._after_enemy_action(brute)
 	check(bm.current_combatant == hero, "повторное закрытие хода не трогает чужой ход")
+
+
+## --- 15. Смена ряда: твины разных бойцов не мешают друг другу. ---
+func _test_formation_tween_independent() -> void:
+	print("\n-- Твины смены ряда --")
+	var bm := _make_bm(BattleRules.new())
+	var formation := _new_formation()
+	var a := _make_c("Первый", Combatant.Team.PLAYER, Combatant.Row.FRONT, 30, 9, ActionLibrary.warrior_set())
+	var b := _make_c("Второй", Combatant.Team.PLAYER, Combatant.Row.FRONT, 30, 8, ActionLibrary.warrior_set())
+	var dummy := _make_c("Манекен", Combatant.Team.ENEMY, Combatant.Row.FRONT, 999, 1, ActionLibrary.goblin_set())
+	var players: Array[Combatant] = [a, b]
+	var enemies: Array[Combatant] = [dummy]
+	bm.start_battle(players, enemies, formation)
+	# Обе смены почти одновременно: твин второго не должен убить твин первого
+	# (актуально для режима нескольких действий за тур).
+	check(formation.switch_row(a), "смена ряда первого бойца началась")
+	check(formation.switch_row(b), "смена ряда второго бойца началась")
+	await create_timer(0.7).timeout
+	var pos_a := formation.get_slot_position(Combatant.Team.PLAYER, Combatant.Row.BACK, 0)
+	var pos_b := formation.get_slot_position(Combatant.Team.PLAYER, Combatant.Row.BACK, 1)
+	check(a.global_position.distance_to(pos_a) < 0.05,
+		"первый боец доехал до нового слота (его твин не прерван)")
+	check(b.global_position.distance_to(pos_b) < 0.05,
+		"второй боец доехал до своего слота")
+
+
+## --- 16. Мир: исследование → бой → возврат (GameFlow + триггеры). ---
+func _test_world_flow() -> void:
+	print("\n-- Мир: исследование → бой → возврат --")
+	var packed := load("res://scenes/World.tscn") as PackedScene
+	check(packed != null, "World.tscn загружается")
+	if packed == null:
+		return
+	var world := packed.instantiate()
+	root.add_child(world)
+	var flow: GameFlow = world.get_node("GameFlow")
+	var arena: BattleArena = world.get_node("BattleArena")
+	var player: PlayerExploration = world.get_node("ExplorationMode/Player")
+	var camp: BattleTrigger = world.get_node("ExplorationMode/BattleTriggers/GoblinCamp")
+	var shrine: BattleTrigger = world.get_node("ExplorationMode/BattleTriggers/ShamanShrine")
+
+	check(flow.state == GameFlow.State.EXPLORATION, "старт: режим исследования")
+	check(not arena.visible and arena.bm.combatants.is_empty(), "арена скрыта, бой не запущен")
+
+	# WASD-движение: зажимаем «вперёд» и даём поработать физике.
+	var start_pos := player.global_position
+	Input.action_press("move_forward")
+	for i in range(30):
+		await physics_frame
+	Input.action_release("move_forward")
+	check(player.global_position.distance_to(start_pos) > 1.0, "игрок перемещается (WASD)")
+
+	# Вход в зону врага — GameFlow переключает в бой.
+	player.global_position = camp.global_position + Vector3(0.5, 0, 0.5)
+	for i in range(30):
+		await physics_frame
+	check(flow.state == GameFlow.State.BATTLE, "вход в зону врага включает бой")
+	check(arena.visible and arena.bm.combatants.size() == 4 + camp.enemy_group.size(),
+		"арена активна, враги собраны по каталогу (%d)" % camp.enemy_group.size())
+
+	# Повторный запрос во время боя игнорируется.
+	shrine.battle_requested.emit(shrine.enemy_group, shrine)
+	check(flow.state == GameFlow.State.BATTLE and arena.bm.combatants.size() == 4 + camp.enemy_group.size(),
+		"запрос боя во время боя игнорируется")
+
+	# Победа: убиваем врагов и закрываем ход — ждём баннер и возврат.
+	for c in arena.bm.combatants:
+		if c.team == Combatant.Team.ENEMY:
+			c.take_damage(99999)
+	arena.bm.end_turn()
+	await create_timer(flow.victory_banner_delay + 0.4).timeout
+	check(flow.state == GameFlow.State.EXPLORATION, "победа возвращает в исследование")
+	check(not arena.visible, "арена скрыта после победы")
+	check(not is_instance_valid(camp), "one_shot-триггер удалён после победы")
+	check(is_instance_valid(shrine), "повторяемый триггер остался")
+	world.queue_free()

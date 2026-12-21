@@ -146,8 +146,13 @@ func get_valid_targets(actor: Combatant, action: ActionData) -> Array[Combatant]
 		return out
 	if action.range_type == ActionData.RangeType.ALLY:
 		for c in combatants:
-			if c.is_alive() and c.team == actor.team:
-				out.append(c)
+			if not (c.is_alive() and c.team == actor.team):
+				continue
+			# Лечение полного союзника — трата AP впустую: исключаем его из
+			# целей (кнопка гаснет, «пустой» выбор не появляется).
+			if action.type == ActionData.Type.ITEM and c.hp >= c.max_hp:
+				continue
+			out.append(c)
 		return out
 	for c in combatants:
 		if not c.is_alive() or c.team == actor.team:

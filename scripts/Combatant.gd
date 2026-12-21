@@ -34,11 +34,14 @@ func _ready() -> void:
 
 
 ## Вызывается BattleManager.start_battle (правила гарантированно заданы).
+## Между боями (GameFlow) боец «оживает»: HP/AP сбрасываются, затухание
+## визуала от прошлой смерти снимается.
 func initialize(p_rules: BattleRules) -> void:
 	rules = p_rules
 	hp = max_hp
 	current_ap = clampi(rules.start_ap, 0, rules.max_ap)
 	is_defending = false
+	set_visual_faded(false)
 	hp_changed.emit(hp, max_hp)
 	ap_changed.emit(current_ap, rules.max_ap)
 	defending_changed.emit(false)
@@ -112,14 +115,20 @@ func set_active(active: bool) -> void:
 		marker.visible = active
 
 
-func _on_died(_combatant: Combatant) -> void:
-	set_active(false)
+## Затухание визуала при смерти (и снятие при новом бою). visual — это не
+## только капсула: в проде это корень сцены модели (Node3D с
+## MeshInstance3D-детьми), поэтому применяем рекурсивный обход.
+func set_visual_faded(faded: bool) -> void:
 	if visual == null:
 		return
-	# visual — это не только капсула: в проде это корень сцены модели (Node3D
-	# с MeshInstance3D-детьми), поэтому затухаем рекурсивным обходом.
+	var t := 0.7 if faded else 0.0
 	if visual is GeometryInstance3D:
-		(visual as GeometryInstance3D).transparency = 0.7
+		(visual as GeometryInstance3D).transparency = t
 	else:
 		for n in visual.find_children("*", "GeometryInstance3D", true, false):
-			(n as GeometryInstance3D).transparency = 0.7
+			(n as GeometryInstance3D).transparency = t
+
+
+func _on_died(_combatant: Combatant) -> void:
+	set_active(false)
+	set_visual_faded(true)

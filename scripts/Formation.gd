@@ -10,13 +10,15 @@ const SLOTS_PER_ROW := 4
 @export var team_gap := 9.0      ## расстояние между фронтами команд
 
 var _occupants: Dictionary = {}   # Vector3i(team, row, slot) -> Combatant
-var _move_tween: Tween
+var _move_tweens: Dictionary = {} # Combatant -> Tween переезда в другой ряд
 
 
 func clear() -> void:
-	if _move_tween != null and _move_tween.is_valid():
-		_move_tween.kill()
-	_move_tween = null
+	for c in _move_tweens:
+		var t: Tween = _move_tweens[c]
+		if t != null and t.is_valid():
+			t.kill()
+	_move_tweens.clear()
 	_occupants.clear()
 
 
@@ -32,6 +34,11 @@ func register(c: Combatant) -> bool:
 
 
 func remove(c: Combatant) -> void:
+	if _move_tweens.has(c):
+		var t: Tween = _move_tweens[c]
+		if t != null and t.is_valid():
+			t.kill()
+		_move_tweens.erase(c)
 	for key in _occupants.keys():
 		if _occupants[key] == c:
 			_occupants.erase(key)
@@ -53,10 +60,15 @@ func switch_row(c: Combatant) -> bool:
 			break
 	c.switch_row()
 	_occupants[_key(c.team, new_row, slot)] = c
-	if _move_tween != null and _move_tween.is_valid():
-		_move_tween.kill()
-	_move_tween = create_tween()
-	_move_tween.tween_property(c, "global_position", get_slot_position(c.team, new_row, slot), 0.4) \
+	# Твин у каждого бойца свой: повторная смена ряда перезапускает только его
+	# анимацию, а переезд ДРУГОГО бойца не прерывается (актуально для режима
+	# нескольких действий за тур, где смены идут подряд).
+	if _move_tweens.has(c):
+		var old: Tween = _move_tweens[c]
+		if old != null and old.is_valid():
+			old.kill()
+	_move_tweens[c] = create_tween()
+	(_move_tweens[c] as Tween).tween_property(c, "global_position", get_slot_position(c.team, new_row, slot), 0.4) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	return true
 
