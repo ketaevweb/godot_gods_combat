@@ -1,0 +1,14 @@
+# Источники звуков (assets/sfx)
+# Soundza Game Sound Pack (Soundza Standard License;
+# free for commercial, no attribution). Сведены в моно,
+# уровни оригинала не менялись.
+
+melee_swing.wav <- swords_melee/weapon_swing_1.wav
+melee_hit.wav <- swords_melee/sword_hits_body.wav
+bow_release.wav <- swords_melee/wooden_stick_sweep.wav
+arrow_impact.wav <- hits_impacts/woody_baseball_bonk.wav
+fireball_cast.wav <- magic/fire_magic_fireball.wav
+explosion.wav <- explosions/fireball_explosion.wav
+death_fall.wav <- hits_impacts/body_fall_impact.wav
+shield_block.wav <- swords_melee/metal_armor_clank.wav
+heal.wav <- magic/magical_heal_chime.wav

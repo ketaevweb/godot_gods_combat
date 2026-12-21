@@ -41,213 +41,216 @@ const PROJECTILE_AIM_Y := 1.0        # высота груди цели
 
 ## Играет ли сейчас хореография действия (подход/полёт снаряда).
 func is_animating() -> bool:
-	return _action_sequence != null and _action_sequence.is_valid()
+		return _action_sequence != null and _action_sequence.is_valid()
 
 
 func start_battle(players: Array[Combatant], enemies: Array[Combatant], p_formation: Formation) -> void:
-	_kill_action_sequence()
-	formation = p_formation
-	combatants.clear()
-	combatants.append_array(players)
-	combatants.append_array(enemies)
-	is_battle_over = false
-	round_number = 1
-	_seed.clear()
-	formation.clear()
-	var order := 0
-	for c in combatants:
-		c.initialize(rules)
-		_seed[c] = order
-		order += 1
-		if not formation.register(c):
-			push_warning("Formation: нет свободного слота для %s (%s ряд)" % [
-				c.display_name, "передний" if c.row == Combatant.Row.FRONT else "задний"])
-	_build_turn_order()
-	current_index = 0
-	round_started.emit(round_number)
-	_begin_turn()
+		_kill_action_sequence()
+		formation = p_formation
+		combatants.clear()
+		combatants.append_array(players)
+		combatants.append_array(enemies)
+		is_battle_over = false
+		round_number = 1
+		_seed.clear()
+		formation.clear()
+		var order := 0
+		for c in combatants:
+				c.initialize(rules)
+				_seed[c] = order
+				order += 1
+				if not formation.register(c):
+						push_warning("Formation: нет свободного слота для %s (%s ряд)" % [
+								c.display_name, "передний" if c.row == Combatant.Row.FRONT else "задний"])
+		_build_turn_order()
+		current_index = 0
+		round_started.emit(round_number)
+		_begin_turn()
 
 
 func _build_turn_order() -> void:
-	turn_order.clear()
-	for c in combatants:
-		if c.is_alive():
-			turn_order.append(c)
-	turn_order.sort_custom(_compare_speed_desc)
+		turn_order.clear()
+		for c in combatants:
+				if c.is_alive():
+						turn_order.append(c)
+		turn_order.sort_custom(_compare_speed_desc)
 
 
 func _compare_speed_desc(a, b) -> bool:
-	if a.speed != b.speed:
-		return a.speed > b.speed
-	return _seed.get(a, 0) < _seed.get(b, 0)
+		if a.speed != b.speed:
+				return a.speed > b.speed
+		return _seed.get(a, 0) < _seed.get(b, 0)
 
 
 func _begin_turn() -> void:
-	if is_battle_over or turn_order.is_empty():
-		return
-	current_combatant = turn_order[current_index]
-	current_combatant.reset_defend_flag()
-	turn_started.emit(current_combatant)
+		if is_battle_over or turn_order.is_empty():
+				return
+		current_combatant = turn_order[current_index]
+		current_combatant.reset_defend_flag()
+		turn_started.emit(current_combatant)
 
 
 func end_turn() -> void:
-	if is_battle_over or current_combatant == null:
-		return
-	# Хореография сама закроет ход после возврата бойца: ранний end_turn
-	# перескочил бы через чужой ход.
-	if is_animating():
-		return
-	turn_ended.emit(current_combatant)
-	if _check_battle_end():
-		return
-	if turn_order.is_empty():
-		return
-	var next := current_index + 1
-	if next >= turn_order.size():
-		next = 0
-		round_number += 1
-		round_started.emit(round_number)
-		if rules.rebuild_order_each_round:
-			_build_turn_order()
-	current_index = next
-	# Пропуск мёртвых. guard — страховка от неконсистентного состояния
-	# (например, расхождения флагов при отладочном вмешательстве).
-	var guard := 0
-	while turn_order[current_index].hp <= 0 and guard < turn_order.size():
-		current_index = (current_index + 1) % turn_order.size()
-		guard += 1
-	if turn_order[current_index].hp <= 0:
-		return  # живых не осталось — не начинаем ход мёртвому
-	_begin_turn()
+		if is_battle_over or current_combatant == null:
+				return
+		# Хореография сама закроет ход после возврата бойца: ранний end_turn
+		# перескочил бы через чужой ход.
+		if is_animating():
+				return
+		turn_ended.emit(current_combatant)
+		if _check_battle_end():
+				return
+		if turn_order.is_empty():
+				return
+		var next := current_index + 1
+		if next >= turn_order.size():
+				next = 0
+				round_number += 1
+				round_started.emit(round_number)
+				if rules.rebuild_order_each_round:
+						_build_turn_order()
+		current_index = next
+		# Пропуск мёртвых. guard — страховка от неконсистентного состояния
+		# (например, расхождения флагов при отладочном вмешательстве).
+		var guard := 0
+		while turn_order[current_index].hp <= 0 and guard < turn_order.size():
+				current_index = (current_index + 1) % turn_order.size()
+				guard += 1
+		if turn_order[current_index].hp <= 0:
+				return  # живых не осталось — не начинаем ход мёртвому
+		_begin_turn()
 
 
 func _check_battle_end() -> bool:
-	var players_alive := false
-	var enemies_alive := false
-	for c in combatants:
-		if not c.is_alive():
-			continue
-		if c.team == Combatant.Team.PLAYER:
-			players_alive = true
-		else:
-			enemies_alive = true
-	if players_alive and enemies_alive:
-		return false
-	# Обоюдная смерть (все мертвы) трактуется как поражение игрока:
-	# players_alive == false -> battle_ended(false). Если появятся механики,
-	# способные убить обе стороны одним действием (AoE, отражение урона),
-	# добавьте здесь явный третий исход «ничья» и обработайте его в UI.
-	is_battle_over = true
-	battle_ended.emit(players_alive)
-	return true
+		var players_alive := false
+		var enemies_alive := false
+		for c in combatants:
+				if not c.is_alive():
+						continue
+				if c.team == Combatant.Team.PLAYER:
+						players_alive = true
+				else:
+						enemies_alive = true
+		if players_alive and enemies_alive:
+				return false
+		# Обоюдная смерть (все мертвы) трактуется как поражение игрока:
+		# players_alive == false -> battle_ended(false). Если появятся механики,
+		# способные убить обе стороны одним действием (AoE, отражение урона),
+		# добавьте здесь явный третий исход «ничья» и обработайте его в UI.
+		is_battle_over = true
+		battle_ended.emit(players_alive)
+		return true
 
 
 func get_alive_players() -> Array[Combatant]:
-	var out: Array[Combatant] = []
-	for c in combatants:
-		if c.is_alive() and c.team == Combatant.Team.PLAYER:
-			out.append(c)
-	return out
+		var out: Array[Combatant] = []
+		for c in combatants:
+				if c.is_alive() and c.team == Combatant.Team.PLAYER:
+						out.append(c)
+		return out
 
 
 ## Есть ли у команды живой боец в переднем ряду.
 func _has_alive_frontliner(team: Combatant.Team) -> bool:
-	for c in combatants:
-		if c.is_alive() and c.team == team and c.row == Combatant.Row.FRONT:
-			return true
-	return false
+		for c in combatants:
+				if c.is_alive() and c.team == team and c.row == Combatant.Row.FRONT:
+						return true
+		return false
 
 
 ## Правило формации (симметричное): ближний бой из заднего ряда невозможен;
 ## по заднему ряду нельзя бить, пока в переднем есть живые.
 func _is_melee_valid(attacker: Combatant, target: Combatant) -> bool:
-	if attacker.row == Combatant.Row.BACK:
-		return false
-	if target.row == Combatant.Row.BACK and _has_alive_frontliner(target.team):
-		return false
-	return true
+		if attacker.row == Combatant.Row.BACK:
+				return false
+		if target.row == Combatant.Row.BACK and _has_alive_frontliner(target.team):
+				return false
+		return true
 
 
 func get_valid_targets(actor: Combatant, action: ActionData) -> Array[Combatant]:
-	var out: Array[Combatant] = []
-	if action.range_type == ActionData.RangeType.SELF:
-		out.append(actor)
-		return out
-	if action.range_type == ActionData.RangeType.ALLY:
+		var out: Array[Combatant] = []
+		if action.range_type == ActionData.RangeType.SELF:
+				out.append(actor)
+				return out
+		if action.range_type == ActionData.RangeType.ALLY:
+				for c in combatants:
+						if not (c.is_alive() and c.team == actor.team):
+								continue
+						# Лечение полного союзника — трата AP впустую: исключаем его из
+						# целей (кнопка гаснет, «пустой» выбор не появляется).
+						if action.type == ActionData.Type.ITEM and c.hp >= c.max_hp:
+								continue
+						out.append(c)
+				return out
 		for c in combatants:
-			if not (c.is_alive() and c.team == actor.team):
-				continue
-			# Лечение полного союзника — трата AP впустую: исключаем его из
-			# целей (кнопка гаснет, «пустой» выбор не появляется).
-			if action.type == ActionData.Type.ITEM and c.hp >= c.max_hp:
-				continue
-			out.append(c)
+				if not c.is_alive() or c.team == actor.team:
+						continue
+				if action.range_type == ActionData.RangeType.MELEE and not _is_melee_valid(actor, c):
+						continue
+				out.append(c)
 		return out
-	for c in combatants:
-		if not c.is_alive() or c.team == actor.team:
-			continue
-		if action.range_type == ActionData.RangeType.MELEE and not _is_melee_valid(actor, c):
-			continue
-		out.append(c)
-	return out
 
 
 func can_perform(actor: Combatant, action: ActionData) -> bool:
-	if not actor.can_afford(action):
-		return false
-	if action.type == ActionData.Type.MOVE:
-		return formation.can_switch_row(actor)
-	if action.needs_target():
-		return not get_valid_targets(actor, action).is_empty()
-	return true
+		if not actor.can_afford(action):
+				return false
+		if action.type == ActionData.Type.MOVE:
+				return formation.can_switch_row(actor)
+		if action.needs_target():
+				return not get_valid_targets(actor, action).is_empty()
+		return true
 
 
 func perform_action(actor: Combatant, action: ActionData, target: Combatant = null) -> bool:
-	if is_battle_over or actor == null or actor != current_combatant:
-		return false
-	# Пока играет последовательность предыдущего действия, новые не принимаем:
-	# AP уже списаны, урон придёт в момент удара.
-	if is_animating():
-		return false
-	if not can_perform(actor, action):
-		return false
-	if action.needs_target():
-		if target == null or not get_valid_targets(actor, action).has(target):
-			return false
-	if not actor.spend_ap(action.ap_cost):
-		return false
-	var effect_target := actor if target == null else target
-	var at := action.type
-	# Хореография: урон и закрытие хода откладываются до удара/попадания —
-	# персонаж доигрывает подход, как в оригинале.
-	if animations_enabled and (at == ActionData.Type.ATTACK or at == ActionData.Type.SPELL):
-		if action.is_melee_approach:
-			_start_melee_sequence(actor, action, target)
-			return true
-		if action.projectile != Projectile.Kind.NONE:
-			_start_projectile_sequence(actor, action, target)
-			return true
-	var effect := 0
-	if at == ActionData.Type.ATTACK or at == ActionData.Type.SPELL:
-		effect = target.take_damage(action.power)
-		if not target.is_alive():
-			formation.remove(target)
-	elif at == ActionData.Type.ITEM:
-		effect = effect_target.heal(action.power)
-	elif at == ActionData.Type.MOVE:
-		formation.switch_row(actor)
-	elif at == ActionData.Type.DEFEND:
-		actor.execute_defend()
-	action_resolved.emit(actor, action, effect_target, effect)
-	if rules.one_action_per_turn:
-		# end_turn сам проверит конец боя (и эмитит turn_ended).
-		end_turn()
-	else:
-		# В режиме нескольких действий за тур ход не закрывается, поэтому
-		# конец боя проверяем здесь — иначе бой не закончится, пока игрок
-		# вручную не завершит ход.
-		_check_battle_end()
-	return true
+		if is_battle_over or actor == null or actor != current_combatant:
+				return false
+		# Пока играет последовательность предыдущего действия, новые не принимаем:
+		# AP уже списаны, урон придёт в момент удара.
+		if is_animating():
+				return false
+		if not can_perform(actor, action):
+				return false
+		if action.needs_target():
+				if target == null or not get_valid_targets(actor, action).has(target):
+						return false
+		if not actor.spend_ap(action.ap_cost):
+				return false
+		var effect_target := actor if target == null else target
+		var at := action.type
+		# Хореография: урон и закрытие хода откладываются до удара/попадания —
+		# персонаж доигрывает подход, как в оригинале.
+		if animations_enabled and (at == ActionData.Type.ATTACK or at == ActionData.Type.SPELL):
+				if action.is_melee_approach:
+						_start_melee_sequence(actor, action, target)
+						return true
+				if action.projectile != Projectile.Kind.NONE:
+						_start_projectile_sequence(actor, action, target)
+						return true
+		var effect := 0
+		if at == ActionData.Type.ATTACK or at == ActionData.Type.SPELL:
+				_play_hit_sfx(action, target)
+				effect = target.take_damage(action.power)
+				if not target.is_alive():
+						formation.remove(target)
+		elif at == ActionData.Type.ITEM:
+				effect_target.play_sfx(SfxLibrary.HEAL, SfxLibrary.DB_HEAL)
+				effect = effect_target.heal(action.power)
+		elif at == ActionData.Type.MOVE:
+				formation.switch_row(actor)
+		elif at == ActionData.Type.DEFEND:
+				actor.play_sfx(SfxLibrary.SHIELD_BLOCK, SfxLibrary.DB_SHIELD_BLOCK)
+				actor.execute_defend()
+		action_resolved.emit(actor, action, effect_target, effect)
+		if rules.one_action_per_turn:
+				# end_turn сам проверит конец боя (и эмитит turn_ended).
+				end_turn()
+		else:
+				# В режиме нескольких действий за тур ход не закрывается, поэтому
+				# конец боя проверяем здесь — иначе бой не закончится, пока игрок
+				# вручную не завершит ход.
+				_check_battle_end()
+		return true
 
 
 # ---------- Боевая хореография (только при animations_enabled). ----------
@@ -257,95 +260,122 @@ func perform_action(actor: Combatant, action: ActionData, target: Combatant = nu
 ## Подход → замах (наклон корпуса: Attack-клипа в паке KayKit нет) →
 ## удар → возврат в слот. end_turn — после возврата, как в оригинале.
 func _start_melee_sequence(actor: Combatant, action: ActionData, target: Combatant) -> void:
-	var home := actor.global_position
-	var strike := actor.get_melee_strike_point(target, MELEE_STRIKE_DISTANCE)
-	var approach_time := clampf(home.distance_to(strike) / MELEE_APPROACH_SPEED,
-		MELEE_MIN_TIME, MELEE_MAX_TIME)
-	var return_time := clampf(home.distance_to(strike) / MELEE_RETURN_SPEED,
-		MELEE_MIN_TIME, MELEE_MAX_TIME)
-	actor.anim_run()
-	var seq := actor.create_tween()
-	seq.tween_property(actor, "global_position", strike, approach_time) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	if actor.visual != null:
-		seq.tween_property(actor.visual, "rotation:x", STRIKE_LEAN, 0.1)
-	seq.tween_callback(func(): _apply_hit(actor, action, target))
-	seq.tween_interval(STRIKE_HOLD)
-	if actor.visual != null:
-		seq.tween_property(actor.visual, "rotation:x", 0.0, 0.2)
-	seq.tween_callback(actor.anim_walk)
-	seq.tween_property(actor, "global_position", home, return_time) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
-	seq.tween_callback(func(): _finish_melee(actor))
-	_action_sequence = seq
+		var home := actor.global_position
+		var strike := actor.get_melee_strike_point(target, MELEE_STRIKE_DISTANCE)
+		var approach_time := clampf(home.distance_to(strike) / MELEE_APPROACH_SPEED,
+				MELEE_MIN_TIME, MELEE_MAX_TIME)
+		var return_time := clampf(home.distance_to(strike) / MELEE_RETURN_SPEED,
+				MELEE_MIN_TIME, MELEE_MAX_TIME)
+		actor.anim_run()
+		# Замах/подход звучит у атакующего.
+		actor.play_sfx(SfxLibrary.MELEE_SWING, SfxLibrary.DB_MELEE_SWING)
+		var seq := actor.create_tween()
+		seq.tween_property(actor, "global_position", strike, approach_time) \
+				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		if actor.visual != null:
+				seq.tween_property(actor.visual, "rotation:x", STRIKE_LEAN, 0.1)
+		seq.tween_callback(func(): _apply_hit(actor, action, target))
+		seq.tween_interval(STRIKE_HOLD)
+		if actor.visual != null:
+				seq.tween_property(actor.visual, "rotation:x", 0.0, 0.2)
+		seq.tween_callback(actor.anim_walk)
+		seq.tween_property(actor, "global_position", home, return_time) \
+				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+		seq.tween_callback(func(): _finish_melee(actor))
+		_action_sequence = seq
 
 
 func _finish_melee(actor: Combatant) -> void:
-	actor.anim_idle()
-	_finish_action_sequence()
+		actor.anim_idle()
+		_finish_action_sequence()
 
 
 ## Выстрел/каст: замах → снаряд (летит сам) → урон в момент прибытия.
 func _start_projectile_sequence(actor: Combatant, action: ActionData, target: Combatant) -> void:
-	var spawn := actor.global_position + Vector3(0, PROJECTILE_SPAWN_Y, 0)
-	var aim := target.global_position + Vector3(0, PROJECTILE_AIM_Y, 0)
-	# Прямой полёт с постоянной скоростью: время прибытия детерминировано.
-	var travel := maxf(spawn.distance_to(aim) / Projectile.default_speed(action.projectile), 0.1)
-	var projectile := Projectile.new()
-	projectile.kind = action.projectile
-	var seq := actor.create_tween()
-	seq.tween_interval(CAST_DELAY)
-	seq.tween_callback(func(): _spawn_projectile(projectile, actor, spawn, aim, target))
-	seq.tween_interval(travel)
-	seq.tween_callback(func(): _finish_projectile(actor, action, target, projectile))
-	_action_sequence = seq
+		var spawn := actor.global_position + Vector3(0, PROJECTILE_SPAWN_Y, 0)
+		var aim := target.global_position + Vector3(0, PROJECTILE_AIM_Y, 0)
+		# Прямой полёт с постоянной скоростью: время прибытия детерминировано.
+		var travel := maxf(spawn.distance_to(aim) / Projectile.default_speed(action.projectile), 0.1)
+		var projectile := Projectile.new()
+		projectile.kind = action.projectile
+		var seq := actor.create_tween()
+		seq.tween_interval(CAST_DELAY)
+		seq.tween_callback(func(): _spawn_projectile(projectile, actor, spawn, aim, target))
+		seq.tween_interval(travel)
+		seq.tween_callback(func(): _finish_projectile(actor, action, target, projectile))
+		_action_sequence = seq
 
 
 func _spawn_projectile(projectile: Projectile, actor: Combatant,
-		spawn: Vector3, aim: Vector3, target: Combatant) -> void:
-	# В мире снаряд живёт в текущей сцене (виден и после боя); в тестах,
-	# где current_scene нет, — рядом с бойцом.
-	var host := get_tree().current_scene
-	if host == null:
-		host = actor.get_parent()
-	host.add_child(projectile)
-	projectile.global_position = spawn
-	projectile.launch(target, aim)
+				spawn: Vector3, aim: Vector3, target: Combatant) -> void:
+		# В мире снаряд живёт в текущей сцене (виден и после боя); в тестах,
+		# где current_scene нет, — рядом с бойцом.
+		var host := get_tree().current_scene
+		if host == null:
+				host = actor.get_parent()
+		host.add_child(projectile)
+		projectile.global_position = spawn
+		projectile.launch(target, aim)
+		# Выстрел/каст звучит у стрелка/мага (после CAST_DELAY-замаха).
+		if projectile.kind == Projectile.Kind.ARROW:
+				actor.play_sfx(SfxLibrary.BOW_RELEASE, SfxLibrary.DB_BOW_RELEASE)
+		else:
+				actor.play_sfx(SfxLibrary.FIREBALL_CAST, SfxLibrary.DB_FIREBALL_CAST)
 
 
 func _finish_projectile(actor: Combatant, action: ActionData, target: Combatant,
-		projectile: Projectile) -> void:
-	if is_instance_valid(projectile):
-		projectile.arrive()
-	_apply_hit(actor, action, target)
-	actor.anim_idle()
-	_finish_action_sequence()
+				projectile: Projectile) -> void:
+		if is_instance_valid(projectile):
+				projectile.arrive()
+		_apply_hit(actor, action, target)
+		actor.anim_idle()
+		_finish_action_sequence()
 
 
 ## Урон в момент удара/попадания. За время подхода/полёта цель могли добить
 ## (мульти-режим) — тогда удар «в воздух», но ход завершится корректно.
 func _apply_hit(actor: Combatant, action: ActionData, target: Combatant) -> void:
-	var effect := 0
-	if target.is_alive():
-		effect = target.take_damage(action.power)
+		_play_hit_sfx(action, target)
+		var effect := 0
+		if target.is_alive():
+				effect = target.take_damage(action.power)
+				if not target.is_alive():
+						formation.remove(target)
+		action_resolved.emit(actor, action, target, effect)
+
+
+## Звук попадания — у цели, в точке контакта. Тип — по хореографии действия:
+## меч в тело, стрела в дерево, взрыв фаербола; мгновенное заклинание без
+## снаряда («удар с неба») звучит взрывом. Цель пала в подходе/полёте —
+## удар «в воздух» не звучим.
+func _play_hit_sfx(action: ActionData, target: Combatant) -> void:
 		if not target.is_alive():
-			formation.remove(target)
-	action_resolved.emit(actor, action, target, effect)
+				return
+		if action.is_melee_approach:
+				target.play_sfx(SfxLibrary.MELEE_HIT, SfxLibrary.DB_MELEE_HIT)
+		elif action.projectile == Projectile.Kind.ARROW:
+				target.play_sfx(SfxLibrary.ARROW_IMPACT, SfxLibrary.DB_ARROW_IMPACT)
+		elif action.projectile == Projectile.Kind.FIREBALL:
+				target.play_sfx(SfxLibrary.EXPLOSION, SfxLibrary.DB_EXPLOSION)
+		elif action.type == ActionData.Type.SPELL:
+				target.play_sfx(SfxLibrary.EXPLOSION, SfxLibrary.DB_EXPLOSION)
+		else:
+				target.play_sfx(SfxLibrary.MELEE_HIT, SfxLibrary.DB_MELEE_HIT)
 
 
 ## Закрытие действия после хореографии — те же правила, что и в мгновенном
 ## пути perform_action, но после возврата бойца в слот.
 func _finish_action_sequence() -> void:
-	_action_sequence = null
-	if is_battle_over:
-		return
-	if rules.one_action_per_turn:
-		end_turn()
-	else:
-		_check_battle_end()
+		_action_sequence = null
+		if is_battle_over:
+				return
+		if rules.one_action_per_turn:
+				end_turn()
+		else:
+				_check_battle_end()
 
 
 func _kill_action_sequence() -> void:
-	if _action_sequence != null and _action_sequence.is_valid():
-		_action_sequence.kill()
-	_action_sequence = null
+		if _action_sequence != null and _action_sequence.is_valid():
+				_action_sequence.kill()
+		_action_sequence = null
