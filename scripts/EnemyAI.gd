@@ -71,5 +71,13 @@ func _take_turn(c: Combatant) -> void:
 func _after_enemy_action(c: Combatant) -> void:
 	if battle_manager.is_battle_over:
 		return
+	# Хореография (подход/полёт снаряда): ждём её завершения — ход закроет
+	# сама последовательность (one_action_per_turn) либо мы (мульти-режим).
+	# Мгновенный путь (headless/выключенные анимации) цикл проскакивает.
+	while is_instance_valid(c) and battle_manager.is_animating() \
+			and not battle_manager.is_battle_over:
+		await get_tree().process_frame
+	if battle_manager.is_battle_over:
+		return
 	if is_instance_valid(c) and battle_manager.current_combatant == c:
 		battle_manager.end_turn()

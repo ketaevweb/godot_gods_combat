@@ -9,3 +9,4 @@ ap_cost = 1
 range_type = 0
 type = 0
 power = 6
+is_melee_approach = true

@@ -29,6 +29,10 @@ func register(c: Combatant) -> bool:
 		if not _occupants.has(key):
 			_occupants[key] = c
 			c.global_position = get_slot_position(c.team, c.row, slot)
+			# Модели KayKit смотрят в +Z (проверено по костям стоп: toes-foot
+			# в +Z): игроки (x<0) разворачиваются лицом к врагам (+X),
+			# враги — к игрокам (-X).
+			c.rotation.y = PI / 2.0 if c.team == Combatant.Team.PLAYER else -PI / 2.0
 			return true
 	return false
 

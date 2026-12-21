@@ -27,6 +27,8 @@ var is_defending: bool = false
 var rules: BattleRules
 ## Маркер активного бойца (создаёт фабрика, только в демо-визуале).
 var marker: Label3D
+## Плеер клипов модели KayKit (создаёт фабрика; у капсулы-фолбэка null).
+var animator: AnimationPlayer = null
 
 
 func _ready() -> void:
@@ -42,6 +44,8 @@ func initialize(p_rules: BattleRules) -> void:
 	current_ap = clampi(rules.start_ap, 0, rules.max_ap)
 	is_defending = false
 	set_visual_faded(false)
+	# Поза смерти от прошлого боя сбрасывается Idle-клипом.
+	anim_idle()
 	hp_changed.emit(hp, max_hp)
 	ap_changed.emit(current_ap, rules.max_ap)
 	defending_changed.emit(false)
@@ -115,6 +119,39 @@ func set_active(active: bool) -> void:
 		marker.visible = active
 
 
+## Точка удара: не центр цели, а distance перед ней, со стороны атакующего
+## («длина руки») — боец подбегает к противнику, а не «влезает» в него.
+func get_melee_strike_point(target: Combatant, distance: float = 1.0) -> Vector3:
+	var dir := global_position - target.global_position
+	dir.y = 0.0
+	if dir.length() < 0.01:
+		dir = Vector3.FORWARD
+	return target.global_position + dir.normalized() * distance
+
+
+func play_clip(clip: String) -> void:
+	if animator != null and animator.has_animation(clip):
+		animator.play(clip)
+
+
+## Семантика клипов KayKit (риг Rig_Medium, общий для всех моделей):
+## idle — стойка, walk/run — фазы возврата/подхода, die — падение при смерти.
+func anim_idle() -> void:
+	play_clip("general/Idle_A")
+
+
+func anim_walk() -> void:
+	play_clip("move/Walking_A")
+
+
+func anim_run() -> void:
+	play_clip("move/Running_A")
+
+
+func anim_die() -> void:
+	play_clip("general/Death_A")
+
+
 ## Затухание визуала при смерти (и снятие при новом бою). visual — это не
 ## только капсула: в проде это корень сцены модели (Node3D с
 ## MeshInstance3D-детьми), поэтому применяем рекурсивный обход.
@@ -132,3 +169,4 @@ func set_visual_faded(faded: bool) -> void:
 func _on_died(_combatant: Combatant) -> void:
 	set_active(false)
 	set_visual_faded(true)
+	anim_die()

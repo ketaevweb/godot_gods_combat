@@ -42,6 +42,14 @@ func _initialize() -> void:
         _test_label_height_from_aabb()
         await _test_world_defeat()
         await _test_click_input_path()
+        await _test_melee_choreography()
+        await _test_projectile_flight()
+        _test_instant_headless_path()
+        await _test_kaykit_clips()
+        # Прокрутка кадров: queue_free последних тестов должен отработать
+        # до выхода, иначе рендер-сервер рапортует об утечках при выходе.
+        for i in range(5):
+                await physics_frame
         print("\nИтог: провалов — %d" % failures)
         quit(1 if failures > 0 else 0)
 
@@ -757,3 +765,214 @@ func _test_click_input_path() -> void:
                 check(d < 1.0, "цель клика совпадает с ожидаемой точкой пола (%.2f)" % d)
         player.cancel_move_target()
         world.queue_free()
+
+
+## --- 22. Хореография ближнего боя: подход → удар → возврат → конец хода. ---
+func _test_melee_choreography() -> void:
+        print("\n-- Хореография ближнего боя (animations on) --")
+        var rules := load("res://resources/rules/default_rules.tres") as BattleRules
+        var bm := BattleManager.new()
+        bm.rules = rules
+        bm.animations_enabled = true   # headless: форсируем игровой путь
+        root.add_child(bm)
+        var formation := Formation.new()
+        root.add_child(formation)
+        var warrior := CombatantFactory.create("Воин", Combatant.Team.PLAYER,
+                Combatant.Row.FRONT, 62, 99, ActionLibrary.warrior_set())
+        var goblin := CombatantFactory.create("Гоблин", Combatant.Team.ENEMY,
+                Combatant.Row.FRONT, 40, 1, ActionLibrary.goblin_set())
+        root.add_child(warrior)
+        root.add_child(goblin)
+
+        # Лямбды GDScript захватывают локальные переменные ПО ЗНАЧЕНИЮ —
+        # статистика через словарь (ссылочный тип).
+        var stats := {"count": 0, "effect": -1}
+        bm.action_resolved.connect(func(_a, _act, _t, effect):
+                stats.count += 1
+                stats.effect = effect)
+
+        bm.start_battle([warrior], [goblin], formation)
+        check(bm.current_combatant == warrior, "первым ходит самый быстрый")
+        check(absf(warrior.rotation.y - PI / 2.0) < 0.01,
+                "игрок развёрнут к врагам (+X): rotation.y=%.2f" % warrior.rotation.y)
+        check(absf(goblin.rotation.y + PI / 2.0) < 0.01,
+                "враг развёрнут к игрокам (-X): rotation.y=%.2f" % goblin.rotation.y)
+
+        var home := warrior.global_position
+        var ap_before := warrior.current_ap
+        var attack: ActionData = ActionLibrary.BASIC_ATTACK
+        check(bm.perform_action(warrior, attack, goblin), "perform_action принят")
+        check(bm.is_animating(), "последовательность играет (is_animating)")
+        check(warrior.current_ap == ap_before - attack.ap_cost,
+                "AP списан сразу: экономика синхронна")
+        check(goblin.hp == goblin.max_hp and stats.count == 0,
+                "урона ещё нет: HP/журнал обновятся в момент удара")
+
+        # Подход: через несколько кадров боец сместился к цели, но не дошёл.
+        for i in range(8):
+                await physics_frame
+        var dist_home := warrior.global_position.distance_to(home)
+        var dist_target := warrior.global_position.distance_to(goblin.global_position)
+        check(dist_home > 0.5 and dist_target < home.distance_to(goblin.global_position),
+                "боец движется к цели (%.1f м от слота, %.1f м до цели)" % [dist_home, dist_target])
+        check(warrior.global_position.distance_to(
+                        warrior.get_melee_strike_point(goblin)) > 0.1,
+                "удар ещё не нанесён: боец не в точке удара")
+
+        # Ждём завершения: урон применён, возврат в слот, ход перешёл.
+        var frames := 0
+        while (bm.is_animating() or bm.current_combatant == warrior) and frames < 400:
+                await physics_frame
+                frames += 1
+        check(not bm.is_animating(), "последовательность завершена (кадров: %d)" % frames)
+        check(goblin.hp < goblin.max_hp,
+                "урон применён в момент удара (%d/%d)" % [goblin.hp, goblin.max_hp])
+        check(stats.effect > 0, "action_resolved пришёл с эффектом (-%d HP)" % stats.effect)
+        check(stats.count == 1, "action_resolved ровно один раз")
+        check(warrior.global_position.distance_to(home) < 0.05,
+                "боец вернулся в слот (%.3f м)" % warrior.global_position.distance_to(home))
+        check(bm.current_combatant == goblin, "ход перешёл после возврата")
+        warrior.queue_free()
+        goblin.queue_free()
+        bm.queue_free()
+        formation.queue_free()
+
+
+## --- 23. Снаряд: замах → полёт → попадание в момент урона. ---
+func _test_projectile_flight() -> void:
+        print("\n-- Снаряд дальнего боя (animations on) --")
+        var rules := load("res://resources/rules/default_rules.tres") as BattleRules
+        var bm := BattleManager.new()
+        bm.rules = rules
+        bm.animations_enabled = true
+        root.add_child(bm)
+        var formation := Formation.new()
+        root.add_child(formation)
+        var archer := CombatantFactory.create("Лучник", Combatant.Team.PLAYER,
+                Combatant.Row.FRONT, 35, 99, ActionLibrary.archer_set())
+        var goblin := CombatantFactory.create("Гоблин", Combatant.Team.ENEMY,
+                Combatant.Row.FRONT, 40, 1, ActionLibrary.goblin_set())
+        root.add_child(archer)
+        root.add_child(goblin)
+        bm.start_battle([archer], [goblin], formation)
+
+        var shot: ActionData = ActionLibrary.BASIC_SHOT
+        check(bm.perform_action(archer, shot, goblin), "выстрел принят")
+        check(bm.is_animating(), "последовательность выстрела играет")
+
+        # Замах: снаряда и урона ещё нет.
+        for i in range(4):
+                await physics_frame
+        check(root.find_children("*", "Projectile", true, false).is_empty()
+                        and goblin.hp == goblin.max_hp,
+                "за время замаха снаряда и урона ещё нет")
+
+        # Полёт: снаряд в дереве и приближается к груди цели.
+        for i in range(12):
+                await physics_frame
+        var projectiles := root.find_children("*", "Projectile", true, false)
+        check(projectiles.size() == 1, "снаряд заспавнен и один (%d)" % projectiles.size())
+        var aim := goblin.global_position + Vector3(0, 1.0, 0)
+        var start_dist := 1e9
+        if not projectiles.is_empty():
+                start_dist = (projectiles[0] as Projectile).global_position.distance_to(aim)
+        for i in range(8):
+                await physics_frame
+        var flying := root.find_children("*", "Projectile", true, false)
+        if not flying.is_empty():
+                var d := (flying[0] as Projectile).global_position.distance_to(aim)
+                check(d < start_dist, "снаряд летит к цели (%.1f → %.1f м)" % [start_dist, d])
+        else:
+                check(false, "снаряд исчез раньше попадания")
+
+        # Завершение: урон, снаряд ликвидирован, ход перешёл.
+        var frames := 0
+        while (bm.is_animating() or bm.current_combatant == archer) and frames < 300:
+                await physics_frame
+                frames += 1
+        check(goblin.hp < goblin.max_hp, "урон применён по прибытии снаряда")
+        check(root.find_children("*", "Projectile", true, false).is_empty(),
+                "снаряд ликвидирован")
+        check(not bm.is_animating() and bm.current_combatant == goblin,
+                "ход перешёл после попадания")
+
+        # Самоликвидация: цель пала в полёте — снаряд исчезает без ошибки.
+        var dummy := CombatantFactory.create("Незнакомец", Combatant.Team.ENEMY,
+                Combatant.Row.FRONT, 10, 1, ActionLibrary.goblin_set())
+        root.add_child(dummy)
+        var p := Projectile.new()
+        p.kind = Projectile.Kind.ARROW
+        root.add_child(p)
+        p.global_position = Vector3(0, 1, 0)
+        p.launch(dummy, dummy.global_position + Vector3(0, 1.0, 0))
+        dummy.take_damage(999)
+        for i in range(10):
+                await physics_frame
+        check(not is_instance_valid(p), "снаряд самоликвидируется по мёртвой цели")
+        dummy.queue_free()
+        archer.queue_free()
+        goblin.queue_free()
+        bm.queue_free()
+        formation.queue_free()
+
+
+## --- 24. Мгновенный путь в headless: анимации выключены по умолчанию. ---
+func _test_instant_headless_path() -> void:
+        print("\n-- Мгновенный путь (headless) --")
+        var rules := load("res://resources/rules/default_rules.tres") as BattleRules
+        var bm := BattleManager.new()
+        bm.rules = rules
+        root.add_child(bm)
+        var formation := Formation.new()
+        root.add_child(formation)
+        var warrior := CombatantFactory.create("Воин", Combatant.Team.PLAYER,
+                Combatant.Row.FRONT, 62, 99, ActionLibrary.warrior_set())
+        var goblin := CombatantFactory.create("Гоблин", Combatant.Team.ENEMY,
+                Combatant.Row.FRONT, 40, 1, ActionLibrary.goblin_set())
+        root.add_child(warrior)
+        root.add_child(goblin)
+        bm.start_battle([warrior], [goblin], formation)
+
+        check(not bm.animations_enabled, "в headless анимации выключены по умолчанию")
+        var attack: ActionData = ActionLibrary.BASIC_ATTACK
+        var ok := bm.perform_action(warrior, attack, goblin)
+        check(ok and not bm.is_animating() and goblin.hp < goblin.max_hp
+                        and bm.current_combatant == goblin,
+                "perform_action синхронен: урон и конец хода без ожидания")
+        warrior.queue_free()
+        goblin.queue_free()
+        bm.queue_free()
+        formation.queue_free()
+
+
+## --- 25. Клипы KayKit на моделях: ретаргет Rig_Medium реально водит кости. ---
+func _test_kaykit_clips() -> void:
+        print("\n-- Клипы KayKit (ретаргет Rig_Medium) --")
+        var c := CombatantFactory.create("Воин", Combatant.Team.PLAYER,
+                Combatant.Row.FRONT, 62, 8, ActionLibrary.warrior_set())
+        root.add_child(c)
+        check(c.animator != null, "у модели есть AnimationPlayer")
+        if c.animator != null:
+                check(c.animator.has_animation("general/Idle_A"), "клип Idle_A доступен")
+                check(c.animator.has_animation("move/Walking_A"), "клип Walking_A доступен")
+                check(c.animator.has_animation("move/Running_A"), "клип Running_A доступен")
+                check(c.animator.has_animation("general/Death_A"), "клип Death_A доступен")
+                check((c.animator.get_animation("move/Walking_A") as Animation).loop_mode
+                                == Animation.LOOP_LINEAR, "клипы ходьбы зациклены")
+                c.anim_die()
+                check(c.animator.current_animation == "general/Death_A",
+                        "anim_die() запускает Death_A (%s)" % c.animator.current_animation)
+                # Ретаргет реально водит кости: поза hips изменилась после кадров.
+                var skel := c.visual.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+                var hips := skel.find_bone("hips")
+                var rest := skel.get_bone_pose(hips)
+                for i in range(20):
+                        await physics_frame
+                check(skel.get_bone_pose(hips) != rest,
+                        "клипы реально двигают кости (ретаргет работает)")
+        var capsule := CombatantFactory.create("Незнакомец", Combatant.Team.PLAYER,
+                Combatant.Row.FRONT, 30, 8, ActionLibrary.goblin_set())
+        root.add_child(capsule)
+        check(capsule.animator == null, "у капсулы-фолбэка плеера нет (клипы не нужны)")
+        c.queue_free()
+        capsule.queue_free()

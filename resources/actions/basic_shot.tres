@@ -9,3 +9,4 @@ ap_cost = 1
 range_type = 1
 type = 0
 power = 5
+projectile = 1

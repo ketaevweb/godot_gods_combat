@@ -19,8 +19,33 @@ var is_battle_over: bool = false
 
 var _seed: Dictionary = {}  # Combatant -> номер в стартовом списке (tie-break скорости)
 
+## Боевая хореография: подход→удар→возврат и снаряды. В headless-прогонах
+## выключена (тесты проверяют логику синхронно), в игре — включена.
+## ВАЖНО: OS.has_feature("headless") истинно только в headless-СБОРКЕ движка,
+## а `--headless` на обычной сборке отсекается только через DisplayServer.
+var animations_enabled := DisplayServer.get_name() != "headless"
+## Твин текущей последовательности действия (null — последовательности нет).
+var _action_sequence: Tween = null
+
+const MELEE_STRIKE_DISTANCE := 1.0   # дистанция удара от центра цели
+const MELEE_APPROACH_SPEED := 6.0    # м/с — рывок к цели
+const MELEE_RETURN_SPEED := 5.0      # м/с — возврат в слот
+const MELEE_MIN_TIME := 0.25
+const MELEE_MAX_TIME := 0.75
+const STRIKE_LEAN := 0.35            # наклон корпуса в ударе, рад
+const STRIKE_HOLD := 0.15            # пауза «контакт» после удара
+const CAST_DELAY := 0.2              # замах перед выстрелом/кастом
+const PROJECTILE_SPAWN_Y := 1.2      # высота «руки» стрелка/мага
+const PROJECTILE_AIM_Y := 1.0        # высота груди цели
+
+
+## Играет ли сейчас хореография действия (подход/полёт снаряда).
+func is_animating() -> bool:
+	return _action_sequence != null and _action_sequence.is_valid()
+
 
 func start_battle(players: Array[Combatant], enemies: Array[Combatant], p_formation: Formation) -> void:
+	_kill_action_sequence()
 	formation = p_formation
 	combatants.clear()
 	combatants.append_array(players)
@@ -67,6 +92,10 @@ func _begin_turn() -> void:
 
 func end_turn() -> void:
 	if is_battle_over or current_combatant == null:
+		return
+	# Хореография сама закроет ход после возврата бойца: ранний end_turn
+	# перескочил бы через чужой ход.
+	if is_animating():
 		return
 	turn_ended.emit(current_combatant)
 	if _check_battle_end():
@@ -176,6 +205,10 @@ func can_perform(actor: Combatant, action: ActionData) -> bool:
 func perform_action(actor: Combatant, action: ActionData, target: Combatant = null) -> bool:
 	if is_battle_over or actor == null or actor != current_combatant:
 		return false
+	# Пока играет последовательность предыдущего действия, новые не принимаем:
+	# AP уже списаны, урон придёт в момент удара.
+	if is_animating():
+		return false
 	if not can_perform(actor, action):
 		return false
 	if action.needs_target():
@@ -183,9 +216,18 @@ func perform_action(actor: Combatant, action: ActionData, target: Combatant = nu
 			return false
 	if not actor.spend_ap(action.ap_cost):
 		return false
-	var effect := 0
 	var effect_target := actor if target == null else target
 	var at := action.type
+	# Хореография: урон и закрытие хода откладываются до удара/попадания —
+	# персонаж доигрывает подход, как в оригинале.
+	if animations_enabled and (at == ActionData.Type.ATTACK or at == ActionData.Type.SPELL):
+		if action.is_melee_approach:
+			_start_melee_sequence(actor, action, target)
+			return true
+		if action.projectile != Projectile.Kind.NONE:
+			_start_projectile_sequence(actor, action, target)
+			return true
+	var effect := 0
 	if at == ActionData.Type.ATTACK or at == ActionData.Type.SPELL:
 		effect = target.take_damage(action.power)
 		if not target.is_alive():
@@ -206,3 +248,104 @@ func perform_action(actor: Combatant, action: ActionData, target: Combatant = nu
 		# вручную не завершит ход.
 		_check_battle_end()
 	return true
+
+
+# ---------- Боевая хореография (только при animations_enabled). ----------
+# AP экономика и валидация — синхронно в perform_action; визуальная
+# последовательность лишь откладывает урон и закрытие хода.
+
+## Подход → замах (наклон корпуса: Attack-клипа в паке KayKit нет) →
+## удар → возврат в слот. end_turn — после возврата, как в оригинале.
+func _start_melee_sequence(actor: Combatant, action: ActionData, target: Combatant) -> void:
+	var home := actor.global_position
+	var strike := actor.get_melee_strike_point(target, MELEE_STRIKE_DISTANCE)
+	var approach_time := clampf(home.distance_to(strike) / MELEE_APPROACH_SPEED,
+		MELEE_MIN_TIME, MELEE_MAX_TIME)
+	var return_time := clampf(home.distance_to(strike) / MELEE_RETURN_SPEED,
+		MELEE_MIN_TIME, MELEE_MAX_TIME)
+	actor.anim_run()
+	var seq := actor.create_tween()
+	seq.tween_property(actor, "global_position", strike, approach_time) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if actor.visual != null:
+		seq.tween_property(actor.visual, "rotation:x", STRIKE_LEAN, 0.1)
+	seq.tween_callback(func(): _apply_hit(actor, action, target))
+	seq.tween_interval(STRIKE_HOLD)
+	if actor.visual != null:
+		seq.tween_property(actor.visual, "rotation:x", 0.0, 0.2)
+	seq.tween_callback(actor.anim_walk)
+	seq.tween_property(actor, "global_position", home, return_time) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	seq.tween_callback(func(): _finish_melee(actor))
+	_action_sequence = seq
+
+
+func _finish_melee(actor: Combatant) -> void:
+	actor.anim_idle()
+	_finish_action_sequence()
+
+
+## Выстрел/каст: замах → снаряд (летит сам) → урон в момент прибытия.
+func _start_projectile_sequence(actor: Combatant, action: ActionData, target: Combatant) -> void:
+	var spawn := actor.global_position + Vector3(0, PROJECTILE_SPAWN_Y, 0)
+	var aim := target.global_position + Vector3(0, PROJECTILE_AIM_Y, 0)
+	# Прямой полёт с постоянной скоростью: время прибытия детерминировано.
+	var travel := maxf(spawn.distance_to(aim) / Projectile.default_speed(action.projectile), 0.1)
+	var projectile := Projectile.new()
+	projectile.kind = action.projectile
+	var seq := actor.create_tween()
+	seq.tween_interval(CAST_DELAY)
+	seq.tween_callback(func(): _spawn_projectile(projectile, actor, spawn, aim, target))
+	seq.tween_interval(travel)
+	seq.tween_callback(func(): _finish_projectile(actor, action, target, projectile))
+	_action_sequence = seq
+
+
+func _spawn_projectile(projectile: Projectile, actor: Combatant,
+		spawn: Vector3, aim: Vector3, target: Combatant) -> void:
+	# В мире снаряд живёт в текущей сцене (виден и после боя); в тестах,
+	# где current_scene нет, — рядом с бойцом.
+	var host := get_tree().current_scene
+	if host == null:
+		host = actor.get_parent()
+	host.add_child(projectile)
+	projectile.global_position = spawn
+	projectile.launch(target, aim)
+
+
+func _finish_projectile(actor: Combatant, action: ActionData, target: Combatant,
+		projectile: Projectile) -> void:
+	if is_instance_valid(projectile):
+		projectile.arrive()
+	_apply_hit(actor, action, target)
+	actor.anim_idle()
+	_finish_action_sequence()
+
+
+## Урон в момент удара/попадания. За время подхода/полёта цель могли добить
+## (мульти-режим) — тогда удар «в воздух», но ход завершится корректно.
+func _apply_hit(actor: Combatant, action: ActionData, target: Combatant) -> void:
+	var effect := 0
+	if target.is_alive():
+		effect = target.take_damage(action.power)
+		if not target.is_alive():
+			formation.remove(target)
+	action_resolved.emit(actor, action, target, effect)
+
+
+## Закрытие действия после хореографии — те же правила, что и в мгновенном
+## пути perform_action, но после возврата бойца в слот.
+func _finish_action_sequence() -> void:
+	_action_sequence = null
+	if is_battle_over:
+		return
+	if rules.one_action_per_turn:
+		end_turn()
+	else:
+		_check_battle_end()
+
+
+func _kill_action_sequence() -> void:
+	if _action_sequence != null and _action_sequence.is_valid():
+		_action_sequence.kill()
+	_action_sequence = null

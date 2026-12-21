@@ -145,6 +145,10 @@ func _on_action_requested(action: ActionData, target: Combatant) -> void:
 	if menu.actor == null:
 		return
 	bm.perform_action(menu.actor, action, target)
+	# На время хореографии (подход/снаряд) меню спрятано: после удара ход
+	# сменится сам, а в мульти-режиме меню переоткроет _on_action_resolved.
+	if bm.is_animating():
+		menu.close()
 
 
 func _on_end_turn_requested() -> void:
