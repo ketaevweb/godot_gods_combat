@@ -157,5 +157,5 @@ func _add_inventory_section() -> void:
 	for id in _inventory.items:
 		var lbl := Label.new()
 		# Человеческое имя лута — общий словарь GameFlow (фолбэк — item_id).
-		lbl.text = "  • %s ×%d" % [GameFlow.LOOT_NAMES.get(id, id), _inventory.items[id]]
+		lbl.text = "  • %s ×%d" % [GameFlow.LOOT_NAMES.get(id, id), _inventory.count(id)]
 		_content.add_child(lbl)

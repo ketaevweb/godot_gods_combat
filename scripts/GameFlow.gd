@@ -70,6 +70,9 @@ var _pending_reinforcements: Array[Dictionary] = []
 
 
 func _ready() -> void:
+	# Добавляем себя в группу для доступа из других скриптов
+	add_to_group("game_flow")
+	
 	# NodePath-экспорты разрешаем вручную: это документированный механизм,
 	# надёжный и при ручной сборке .tscn (без редактора).
 	exploration_mode = get_node(exploration_mode_path) as Node3D

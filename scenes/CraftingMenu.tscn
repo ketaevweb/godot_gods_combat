@@ -1,0 +1,186 @@
+[gd_scene format=3 uid="uid://c8xnk2p0k4j1s"]
+
+[node name="CraftingMenu" type="PanelContainer"]
+anchors_preset = 12
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="MarginContainer" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 20
+
+[node name="VBoxContainer" type="VBoxContainer" parent="MarginContainer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Title" type="PanelContainer" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+size_flags_vertical = 0
+
+[node name="Label" type="Label" parent="MarginContainer/VBoxContainer/Title"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+text = "Крафтинг"
+horizontal_alignment = 1
+
+[node name="HSplitContainer" type="HSplitContainer" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="RecipesPanel" type="PanelContainer" parent="MarginContainer/VBoxContainer/HSplitContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="MarginContainer" type="MarginContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/RecipesPanel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 10
+
+[node name="Label" type="Label" parent="MarginContainer/VBoxContainer/HSplitContainer/RecipesPanel/MarginContainer"]
+layout_mode = 2
+text = "Рецепты"
+
+[node name="ScrollContainer" type="ScrollContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/RecipesPanel/MarginContainer"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="RecipesVBox" type="VBoxContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/RecipesPanel/MarginContainer/ScrollContainer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="CraftingPanel" type="PanelContainer" parent="MarginContainer/VBoxContainer/HSplitContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="MarginContainer" type="MarginContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 10
+
+[node name="RecipeInfo" type="PanelContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer"]
+layout_mode = 2
+size_flags_vertical = 0
+
+[node name="MarginContainer" type="MarginContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/RecipeInfo"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 10
+
+[node name="RecipeName" type="Label" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/RecipeInfo/MarginContainer"]
+layout_mode = 2
+text = "Выберите рецепт"
+horizontal_alignment = 1
+
+[node name="RecipeDescription" type="Label" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/RecipeInfo/MarginContainer"]
+layout_mode = 2
+text = ""
+size_flags_vertical = 3
+
+[node name="RecipeRequirements" type="PanelContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer"]
+layout_mode = 2
+size_flags_vertical = 0
+
+[node name="MarginContainer" type="MarginContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/RecipeRequirements"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 10
+
+[node name="Label" type="Label" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/RecipeRequirements/MarginContainer"]
+layout_mode = 2
+text = "Требуемые материалы:"
+
+[node name="RequirementsVBox" type="VBoxContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/RecipeRequirements/MarginContainer"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="CraftButton" type="Button" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer"]
+layout_mode = 2
+size_flags_horizontal = 2
+text = "Создать"
+
+[node name="PlayerInventory" type="PanelContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="MarginContainer" type="MarginContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/PlayerInventory"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 10
+
+[node name="Label" type="Label" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/PlayerInventory/MarginContainer"]
+layout_mode = 2
+text = "Ваш инвентарь"
+
+[node name="ScrollContainer" type="ScrollContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/PlayerInventory/MarginContainer"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="InventoryVBox" type="VBoxContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/PlayerInventory/MarginContainer/ScrollContainer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="CloseButton" type="Button" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+size_flags_horizontal = 2
+text = "Закрыть"

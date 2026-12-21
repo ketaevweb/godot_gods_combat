@@ -1,0 +1,13 @@
+[gd_resource type="StyleBox" load_steps=2 format=3 uid="uid://b8xnk2p0k4j1m"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_1"]
+bg_color = Color(0.3, 0.3, 0.3, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+corner_detail = 12.0
+
+[resource]
+resource_name = "Item Slot Hover"
+theme_override_styles/panel = SubResource("StyleBoxFlat_1")
