@@ -85,11 +85,14 @@ func take_damage(raw: int) -> int:
 	var dmg := raw
 	if is_defending:
 		dmg = maxi(int(round(dmg * rules.defend_damage_multiplier)), 0)
+	var before := hp
 	hp = maxi(hp - dmg, 0)
 	hp_changed.emit(hp, max_hp)
 	if hp == 0:
 		died.emit(self)
-	return dmg
+	# Возвращаем фактически снятые HP: при 5 HP и 20 урона журнал боя
+	# должен показать «-5», а не «-20» (без «оверкилла»).
+	return before - hp
 
 
 func heal(amount: int) -> int:
@@ -111,5 +114,12 @@ func set_active(active: bool) -> void:
 
 func _on_died(_combatant: Combatant) -> void:
 	set_active(false)
-	if visual != null:
-		visual.transparency = 0.7
+	if visual == null:
+		return
+	# visual — это не только капсула: в проде это корень сцены модели (Node3D
+	# с MeshInstance3D-детьми), поэтому затухаем рекурсивным обходом.
+	if visual is GeometryInstance3D:
+		(visual as GeometryInstance3D).transparency = 0.7
+	else:
+		for n in visual.find_children("*", "GeometryInstance3D", true, false):
+			(n as GeometryInstance3D).transparency = 0.7

@@ -8,6 +8,7 @@ const BASIC_SHOT := preload("res://resources/actions/basic_shot.tres")
 const FIREBALL := preload("res://resources/actions/fireball.tres")
 const METEOR := preload("res://resources/actions/meteor.tres")
 const HEAL_POTION := preload("res://resources/actions/heal_potion.tres")
+const ALLY_HEAL := preload("res://resources/actions/ally_heal.tres")
 const SWITCH_POSITION := preload("res://resources/actions/switch_position.tres")
 const DEFEND := preload("res://resources/actions/defend.tres")
 
@@ -17,7 +18,7 @@ static func warrior_set() -> Array[ActionData]:
 
 
 static func mage_set() -> Array[ActionData]:
-	return [FIREBALL, METEOR, HEAL_POTION, SWITCH_POSITION, DEFEND]
+	return [FIREBALL, METEOR, HEAL_POTION, ALLY_HEAL, SWITCH_POSITION, DEFEND]
 
 
 static func archer_set() -> Array[ActionData]:

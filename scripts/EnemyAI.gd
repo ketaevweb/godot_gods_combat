@@ -11,7 +11,9 @@ var battle_manager: BattleManager
 
 func setup(p_battle_manager: BattleManager) -> void:
 	battle_manager = p_battle_manager
-	battle_manager.turn_started.connect(_on_turn_started)
+	# Страховка от повторного вызова setup: не подключаем сигнал дважды.
+	if not battle_manager.turn_started.is_connected(_on_turn_started):
+		battle_manager.turn_started.connect(_on_turn_started)
 
 
 func _on_turn_started(c: Combatant) -> void:
@@ -19,7 +21,10 @@ func _on_turn_started(c: Combatant) -> void:
 		return
 	if think_delay > 0.0:
 		await get_tree().create_timer(think_delay).timeout
-	# За время паузы бой мог закончиться или ход перешёл дальше (перезапуск).
+		# За время паузы боец мог быть освобождён (перезапуск боя).
+		if not is_instance_valid(c):
+			return
+	# Бой мог закончиться или ход перешёл дальше (перезапуск).
 	if battle_manager.is_battle_over or battle_manager.current_combatant != c:
 		return
 	_take_turn(c)
@@ -28,7 +33,7 @@ func _on_turn_started(c: Combatant) -> void:
 func _take_turn(c: Combatant) -> void:
 	var players := battle_manager.get_alive_players()
 	if players.is_empty():
-		battle_manager.end_turn()
+		_after_enemy_action(c)
 		return
 	# Доступные атаки по убыванию силы.
 	var affordable: Array[ActionData] = []
@@ -47,19 +52,24 @@ func _take_turn(c: Combatant) -> void:
 			if t.hp < target.hp:
 				target = t
 		battle_manager.perform_action(c, action, target)
-		_after_enemy_action()
+		_after_enemy_action(c)
 		return
 	# Ни одно действие недоступно — вынужденная защита (накопление AP).
 	for action in c.actions:
 		if action.type == ActionData.Type.DEFEND:
 			battle_manager.perform_action(c, action, c)
-			_after_enemy_action()
+			_after_enemy_action(c)
 			return
 	# Крайний случай: нет даже защиты — пропускаем ход.
-	battle_manager.end_turn()
+	_after_enemy_action(c)
 
 
-func _after_enemy_action() -> void:
-	# В режиме «несколько действий за тур» ИИ всё равно делает одно и передаёт ход.
-	if not battle_manager.rules.one_action_per_turn:
+## Идемпотентное закрытие хода врага. Если perform_action уже закрыл ход
+## (one_action_per_turn = true) или бой окончен — ничего не делает; если же
+## действие по какой-то причине не применилось и ход «завис» на враге —
+## гарантированно вызывает end_turn().
+func _after_enemy_action(c: Combatant) -> void:
+	if battle_manager.is_battle_over:
+		return
+	if is_instance_valid(c) and battle_manager.current_combatant == c:
 		battle_manager.end_turn()

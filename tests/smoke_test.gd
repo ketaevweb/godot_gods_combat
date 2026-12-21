@@ -30,6 +30,10 @@ func _initialize() -> void:
 	_test_ai_no_reachable_targets()
 	_test_formation_switch()
 	_test_battle_end()
+	_test_overkill_damage()
+	_test_ally_heal()
+	_test_multi_action_mode()
+	_test_ai_closes_turn_idempotently()
 	await _test_arena_scene()
 	print("\nИтог: провалов — %d" % failures)
 	quit(1 if failures > 0 else 0)
@@ -324,3 +328,73 @@ func _test_arena_scene() -> void:
 	check(acted > 0, "арена: действия игрока выполняются")
 	check(not bm.is_battle_over, "арена: бой продолжается")
 	arena.queue_free()
+
+
+## --- 11. Оверкилл: take_damage возвращает фактически снятые HP. ---
+func _test_overkill_damage() -> void:
+	print("\n-- Оверкилл: фактический урон --")
+	var rules := BattleRules.new()
+	var fragile := _make_c("Хрупкий", Combatant.Team.PLAYER, Combatant.Row.FRONT, 5, 5, ActionLibrary.goblin_set())
+	fragile.initialize(rules)
+	var dmg := fragile.take_damage(20)
+	check(dmg == 5 and fragile.hp == 0, "при 5 HP и 20 урона теряется ровно 5 HP (не «-20»)")
+
+
+## --- 12. Лечение союзника: ITEM + ALLY требует и проходит выбор цели. ---
+func _test_ally_heal() -> void:
+	print("\n-- Лечение союзника (ALLY) --")
+	var bm := _make_bm(BattleRules.new())
+	var healer := _make_c("Лекарь", Combatant.Team.PLAYER, Combatant.Row.BACK, 30, 12, ActionLibrary.mage_set())
+	var tank := _make_c("Танк", Combatant.Team.PLAYER, Combatant.Row.FRONT, 50, 5, ActionLibrary.warrior_set())
+	var imp := _make_c("Манекен", Combatant.Team.ENEMY, Combatant.Row.FRONT, 999, 1, ActionLibrary.goblin_set())
+	var players: Array[Combatant] = [healer, tank]
+	var enemies: Array[Combatant] = [imp]
+	bm.start_battle(players, enemies, _new_formation())
+	check(ActionLibrary.ALLY_HEAL.needs_target(), "ALLY-предмет требует выбора цели")
+	var targets := bm.get_valid_targets(healer, ActionLibrary.ALLY_HEAL)
+	check(targets.has(tank) and targets.has(healer), "цели ALLY — живые союзники, включая себя")
+	tank.hp = 30
+	var ok := bm.perform_action(healer, ActionLibrary.ALLY_HEAL, tank)
+	check(ok and tank.hp == 30 + ActionLibrary.ALLY_HEAL.power, "лечение выбранного союзника применяется")
+
+
+## --- 13. Режим нескольких действий: ход продолжается, бой заканчивается сразу. ---
+func _test_multi_action_mode() -> void:
+	print("\n-- Режим нескольких действий за тур --")
+	var rules := BattleRules.new()
+	rules.one_action_per_turn = false
+	var bm := _make_bm(rules)
+	_battle_result = null
+	bm.battle_ended.connect(_on_battle_ended)
+	var hero := _make_c("Герой", Combatant.Team.PLAYER, Combatant.Row.FRONT, 99, 10, ActionLibrary.warrior_set())
+	var imp := _make_c("Бес", Combatant.Team.ENEMY, Combatant.Row.FRONT, 20, 5, ActionLibrary.goblin_set())
+	var players: Array[Combatant] = [hero]
+	var enemies: Array[Combatant] = [imp]
+	bm.start_battle(players, enemies, _new_formation())
+	check(bm.perform_action(hero, ActionLibrary.BASIC_ATTACK, imp) and bm.current_combatant == hero,
+		"действие не завершает ход (current_combatant прежний)")
+	check(not bm.is_battle_over, "бой продолжается после первого действия")
+	bm.perform_action(hero, ActionLibrary.POWER_STRIKE, imp)
+	check(not imp.is_alive() and bm.is_battle_over and _battle_result == true,
+		"добивание врага завершает бой сразу, без «Завершить ход»")
+	bm.battle_ended.disconnect(_on_battle_ended)
+
+
+## --- 14. ИИ в мульти-режиме закрывает свой ход; повторное закрытие — no-op. ---
+func _test_ai_closes_turn_idempotently() -> void:
+	print("\n-- ИИ: закрытие хода в мульти-режиме --")
+	var rules := BattleRules.new()
+	rules.one_action_per_turn = false
+	var bm := _make_bm(rules)
+	var ai := EnemyAI.new()
+	root.add_child(ai)
+	ai.setup(bm)
+	ai.think_delay = 0.0
+	var hero := _make_c("Герой", Combatant.Team.PLAYER, Combatant.Row.FRONT, 99, 4, ActionLibrary.warrior_set())
+	var brute := _make_c("Бугай", Combatant.Team.ENEMY, Combatant.Row.FRONT, 40, 9, ActionLibrary.goblin_set())
+	var players: Array[Combatant] = [hero]
+	var enemies: Array[Combatant] = [brute]
+	bm.start_battle(players, enemies, _new_formation())
+	check(bm.current_combatant == hero, "ИИ закрыл свой ход после действия (ход не завис)")
+	ai._after_enemy_action(brute)
+	check(bm.current_combatant == hero, "повторное закрытие хода не трогает чужой ход")

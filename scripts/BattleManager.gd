@@ -34,7 +34,9 @@ func start_battle(players: Array[Combatant], enemies: Array[Combatant], p_format
 		c.initialize(rules)
 		_seed[c] = order
 		order += 1
-		formation.register(c)
+		if not formation.register(c):
+			push_warning("Formation: нет свободного слота для %s (%s ряд)" % [
+				c.display_name, "передний" if c.row == Combatant.Row.FRONT else "задний"])
 	_build_turn_order()
 	current_index = 0
 	round_started.emit(round_number)
@@ -102,6 +104,10 @@ func _check_battle_end() -> bool:
 			enemies_alive = true
 	if players_alive and enemies_alive:
 		return false
+	# Обоюдная смерть (все мертвы) трактуется как поражение игрока:
+	# players_alive == false -> battle_ended(false). Если появятся механики,
+	# способные убить обе стороны одним действием (AoE, отражение урона),
+	# добавьте здесь явный третий исход «ничья» и обработайте его в UI.
 	is_battle_over = true
 	battle_ended.emit(players_alive)
 	return true
@@ -187,5 +193,11 @@ func perform_action(actor: Combatant, action: ActionData, target: Combatant = nu
 		actor.execute_defend()
 	action_resolved.emit(actor, action, effect_target, effect)
 	if rules.one_action_per_turn:
+		# end_turn сам проверит конец боя (и эмитит turn_ended).
 		end_turn()
+	else:
+		# В режиме нескольких действий за тур ход не закрывается, поэтому
+		# конец боя проверяем здесь — иначе бой не закончится, пока игрок
+		# вручную не завершит ход.
+		_check_battle_end()
 	return true

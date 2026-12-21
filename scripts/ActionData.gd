@@ -13,4 +13,7 @@ enum Type { ATTACK, SPELL, ITEM, MOVE, DEFEND }
 @export var power: int = 0
 
 func needs_target() -> bool:
-	return type == Type.ATTACK or type == Type.SPELL
+	if type == Type.ATTACK or type == Type.SPELL:
+		return true
+	# Предмет по союзнику (например, лечение) тоже требует выбора цели.
+	return type == Type.ITEM and range_type == RangeType.ALLY

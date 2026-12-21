@@ -24,15 +24,15 @@ func setup(p_bm: BattleManager, players: Array[Combatant], enemies: Array[Combat
 	arena = p_arena
 	_build_static(debug_mode)
 	menu.setup(bm)
-	menu.action_requested.connect(_on_action_requested)
-	menu.end_turn_requested.connect(_on_end_turn_requested)
-	bm.turn_started.connect(_on_turn_started)
-	bm.round_started.connect(_on_round_started)
-	bm.action_resolved.connect(_on_action_resolved)
-	bm.battle_ended.connect(_on_battle_ended)
+	_connect_once(menu.action_requested, _on_action_requested)
+	_connect_once(menu.end_turn_requested, _on_end_turn_requested)
+	_connect_once(bm.turn_started, _on_turn_started)
+	_connect_once(bm.round_started, _on_round_started)
+	_connect_once(bm.action_resolved, _on_action_resolved)
+	_connect_once(bm.battle_ended, _on_battle_ended)
 	if debug_panel != null:
 		debug_panel.setup(bm.rules)
-		debug_panel.restart_requested.connect(_on_restart_requested)
+		_connect_once(debug_panel.restart_requested, _on_restart_requested)
 	rebuild_panels(players, enemies)
 	_append_log("Бой начался. Старт AP: %d, +AP за защиту: %d, кап: %d." % [
 		bm.rules.start_ap, bm.rules.defend_ap_gain, bm.rules.max_ap])
@@ -184,6 +184,12 @@ func _on_restart_requested() -> void:
 	if debug_panel != null:
 		debug_panel.apply_start_ap()
 	arena.restart_battle()
+
+
+## Страховка от повторного вызова setup (дублированные подключения сигналов).
+func _connect_once(sig: Signal, method: Callable) -> void:
+	if not sig.is_connected(method):
+		sig.connect(method)
 
 
 func _append_log(text: String) -> void:
