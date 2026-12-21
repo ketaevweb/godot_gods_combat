@@ -2,14 +2,11 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://wbe05x1x18yy"
+uid="uid://hdxfocpcm5g8"
 path.s3tc="res://.godot/imported/Rogue_Hooded_rogue_texture.png-f57276338967dfcda50de98c1d93cb75.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
-}
-generator_parameters={
-"md5": "e24a3d2f6e39f79ab8c3dab2f3ab950f"
 }
 
 [deps]

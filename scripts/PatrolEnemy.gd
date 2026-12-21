@@ -159,6 +159,10 @@ func _physics_process(delta: float) -> void:
 		return
 	if _aggro_triggered:
 		return
+	# Ссылка из _ready не вечна: мир мог перегрузиться или игрок пересоздаться.
+	# Пока прежняя цель недействительна, обновляем — иначе aggro молчит.
+	if _player == null or not is_instance_valid(_player):
+		_player = get_tree().get_first_node_in_group("player")
 	if _player != null and is_instance_valid(_player) \
 			and global_position.distance_to(_player.global_position) <= aggro_radius:
 		mark_aggro()

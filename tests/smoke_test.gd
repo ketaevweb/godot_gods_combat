@@ -65,6 +65,22 @@ func _initialize() -> void:
         quit(1 if failures > 0 else 0)
 
 
+## Свежий мир в чистом дереве. Обязателен ОДИН кадр между мирами: если
+## грузить новый мир в кадре queue_free предыдущего, патрули нового мира в
+## _ready кэшируют ЧУЖОГО игрока (get_first_node_in_group возвращает первого
+## в группе — из прежнего мира). После его освобождения aggro молчит
+## (is_instance_valid == false), а до освобождения чужой игрок может стоять
+## в радиусе патруля — бой стартует без теста (диагностика: diag-прогон).
+func _load_world() -> Node:
+        await physics_frame
+        var packed := load("res://scenes/World.tscn") as PackedScene
+        var world := packed.instantiate()
+        root.add_child(world)
+        for i in range(3):
+                await physics_frame
+        return world
+
+
 func check(cond: bool, msg: String) -> void:
         if cond:
                 print("  [PASS] " + msg)
@@ -461,14 +477,10 @@ func _test_formation_tween_independent() -> void:
 ## --- 16. Мир: исследование → бой → возврат (GameFlow + патрули). ---
 func _test_world_flow() -> void:
         print("\n-- Мир: исследование → бой → возврат (патруль) --")
-        var packed := load("res://scenes/World.tscn") as PackedScene
-        check(packed != null, "World.tscn загружается")
-        if packed == null:
+        var world := await _load_world()
+        check(world != null, "World.tscn загружается")
+        if world == null:
                 return
-        var world := packed.instantiate()
-        root.add_child(world)
-        for i in range(3):
-                await physics_frame
         var flow: GameFlow = world.get_node("GameFlow")
         var arena: BattleArena = world.get_node("BattleArena")
         var player: PlayerExploration = world.get_node("ExplorationMode/Player")
@@ -527,15 +539,10 @@ func _test_world_flow() -> void:
 ## --- 17. Клик-движение через NavigationAgent3D. ---
 func _test_click_move() -> void:
         print("\n-- Клик-движение (NavigationAgent3D) --")
-        var packed := load("res://scenes/World.tscn") as PackedScene
-        check(packed != null, "World.tscn загружается")
-        if packed == null:
+        var world := await _load_world()
+        check(world != null, "World.tscn загружается")
+        if world == null:
                 return
-        var world := packed.instantiate()
-        root.add_child(world)
-        # NavigationServer3D синкается на физике — ждём, чтобы навмеш был готов.
-        for i in range(3):
-                await physics_frame
 
         var player: PlayerExploration = world.get_node("ExplorationMode/Player")
         check(player.nav_agent != null, "у игрока есть NavigationAgent3D")
@@ -720,11 +727,7 @@ func _test_model_visual() -> void:
 ## --- 20. Поражение в headless: возврат в EXPLORATION без reload. ---
 func _test_world_defeat() -> void:
         print("\n-- Поражение в headless --")
-        var packed := load("res://scenes/World.tscn") as PackedScene
-        var world := packed.instantiate()
-        root.add_child(world)
-        for i in range(3):
-                await physics_frame
+        var world := await _load_world()
         var flow: GameFlow = world.get_node("GameFlow")
         var arena: BattleArena = world.get_node("BattleArena")
         var player: PlayerExploration = world.get_node("ExplorationMode/Player")
@@ -754,11 +757,7 @@ func _test_world_defeat() -> void:
 ## --- 21. Клик-путь целиком: push_input → рейкаст → притяжка к навмешу. ---
 func _test_click_input_path() -> void:
         print("\n-- Клик-путь через push_input --")
-        var packed := load("res://scenes/World.tscn") as PackedScene
-        var world := packed.instantiate()
-        root.add_child(world)
-        for i in range(3):
-                await physics_frame
+        var world := await _load_world()
         var player: PlayerExploration = world.get_node("ExplorationMode/Player")
         var camera: Camera3D = player.camera
         check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "режим клик-движения: курсор виден")
@@ -1008,11 +1007,7 @@ func _test_kaykit_clips() -> void:
 ## --- 26. Патруль: движение по маршруту и остановка при агрессии. ---
 func _test_patrol_enemy_moves_and_stops() -> void:
         print("\n-- Патруль: движение и остановка на aggro --")
-        var packed := load("res://scenes/World.tscn") as PackedScene
-        var world := packed.instantiate()
-        root.add_child(world)
-        for i in range(3):
-                await physics_frame
+        var world := await _load_world()
         var player: PlayerExploration = world.get_node("ExplorationMode/Player")
         var patrol_a: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolA")
         # Игрок в безопасном углу — не мешает патрулю.
@@ -1057,11 +1052,7 @@ func _test_patrol_reinforcement() -> void:
 ## Замораживаем A и B, расставляем, отпускаем A: агрессия → сбор группы.
 ## Возвращает {started, combatants, pending} в момент старта боя.
 func _run_patrol_case(separation: float) -> Dictionary:
-        var packed := load("res://scenes/World.tscn") as PackedScene
-        var world := packed.instantiate()
-        root.add_child(world)
-        for i in range(3):
-                await physics_frame
+        var world := await _load_world()
         var flow: GameFlow = world.get_node("GameFlow")
         var arena: BattleArena = world.get_node("BattleArena")
         var player: PlayerExploration = world.get_node("ExplorationMode/Player")
@@ -1087,11 +1078,7 @@ func _run_patrol_case(separation: float) -> Dictionary:
 ## --- 28. Path-check подкрепления: близкая цель — ответит, далёкая — нет. ---
 func _test_patrol_alert_response() -> void:
         print("\n-- Патруль: path-check и ETA --")
-        var packed := load("res://scenes/World.tscn") as PackedScene
-        var world := packed.instantiate()
-        root.add_child(world)
-        for i in range(10):
-                await physics_frame
+        var world := await _load_world()
         var patrol_a: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolA")
         var close_loc := patrol_a.global_position + Vector3(5, 0, 0)
         var resp: Dictionary = patrol_a.alert_to_battle(close_loc)
@@ -1110,11 +1097,7 @@ func _test_patrol_alert_response() -> void:
 ## --- 29. Отложенное подкрепление: раунд 1 — группа A; раунд 2 — B прибыл. ---
 func _test_patrol_delayed_reinforcement() -> void:
         print("\n-- Патруль: подкрепление с задержкой --")
-        var packed := load("res://scenes/World.tscn") as PackedScene
-        var world := packed.instantiate()
-        root.add_child(world)
-        for i in range(3):
-                await physics_frame
+        var world := await _load_world()
         var flow: GameFlow = world.get_node("GameFlow")
         var arena: BattleArena = world.get_node("BattleArena")
         var player: PlayerExploration = world.get_node("ExplorationMode/Player")
@@ -1152,11 +1135,7 @@ func _test_patrol_delayed_reinforcement() -> void:
 ## --- 30. Ранняя победа: отложенное подкрепление отменяется, патруль жив. ---
 func _test_patrol_early_victory() -> void:
         print("\n-- Патруль: ранняя победа отменяет подкрепление --")
-        var packed := load("res://scenes/World.tscn") as PackedScene
-        var world := packed.instantiate()
-        root.add_child(world)
-        for i in range(3):
-                await physics_frame
+        var world := await _load_world()
         var flow: GameFlow = world.get_node("GameFlow")
         var arena: BattleArena = world.get_node("BattleArena")
         var player: PlayerExploration = world.get_node("ExplorationMode/Player")
@@ -1183,7 +1162,8 @@ func _test_patrol_early_victory() -> void:
         check(flow.state == GameFlow.State.EXPLORATION, "возврат в исследование")
         check(not is_instance_valid(patrol_a), "побеждённый PatrolA удалён")
         check(is_instance_valid(patrol_b), "PatrolB жив (не успел вступить в бой)")
-        check(not patrol_b.is_aggro_triggered(), "PatrolB в обычном состоянии (не aggro)")
+        check(is_instance_valid(patrol_b) and not patrol_b.is_aggro_triggered(),
+                "PatrolB в обычном состоянии (не aggro)")
         check(flow._pending_reinforcements.is_empty(), "очередь подкреплений очищена")
         world.queue_free()
 
@@ -1251,15 +1231,16 @@ func _test_rewards_progression() -> void:
 ## --- 33. Награды после боя: опыт, лут в инвентарь, удаление патруля. ---
 func _test_rewards_loot_and_level_up() -> void:
         print("\n-- Награды после боя --")
-        var packed := load("res://scenes/World.tscn") as PackedScene
-        var world := packed.instantiate()
-        root.add_child(world)
-        for i in range(3):
-                await physics_frame
+        var world := await _load_world()
         var flow: GameFlow = world.get_node("GameFlow")
         var arena: BattleArena = world.get_node("BattleArena")
         var player: PlayerExploration = world.get_node("ExplorationMode/Player")
         var patrol_c: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolC")
+        # Соседей замораживаем: бой детерминированно один на один с бугаем
+        # (PatrolB в дереве раньше PatrolC — без заморозки возможна гонка
+        # «кто заметил первым», и отряд в бою будет B, а не C).
+        world.get_node("ExplorationMode/PatrolEnemies/PatrolA").set_physics_process(false)
+        world.get_node("ExplorationMode/PatrolEnemies/PatrolB").set_physics_process(false)
         # Гарантированный лут для детерминизма (шанс бугая 0.8 — ГСЧ):
         # тест проверяет механику начисления, а не случайность.
         flow.enemy_catalog["brute"]["loot"] = [
@@ -1358,16 +1339,18 @@ func _test_character_screen() -> void:
 ## --- 36. Прогрессия переживает второй бой (те же объекты игроков). ---
 func _test_progression_persists_across_battles() -> void:
         print("\n-- Прогрессия между боями --")
-        var packed := load("res://scenes/World.tscn") as PackedScene
-        var world := packed.instantiate()
-        root.add_child(world)
-        for i in range(3):
-                await physics_frame
+        var world := await _load_world()
         var flow: GameFlow = world.get_node("GameFlow")
         var arena: BattleArena = world.get_node("BattleArena")
         var player: PlayerExploration = world.get_node("ExplorationMode/Player")
         var patrol_c: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolC")
         var patrol_a: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolA")
+        var patrol_b: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolB")
+        # Соседей замораживаем (детерминированные бои 1-на-1: A и B в дереве
+        # раньше C и могут заметить игрока первыми). A размораживаем перед
+        # боем 2 — его aggro идёт из _physics_process.
+        patrol_a.set_physics_process(false)
+        patrol_b.set_physics_process(false)
         # Без лута: тест про XP, а не про ГСЧ.
         flow.enemy_catalog["brute"]["loot"] = []
         flow.enemy_catalog["goblin"]["loot"] = []
@@ -1397,7 +1380,9 @@ func _test_progression_persists_across_battles() -> void:
                 "после боя 1: 60 XP (получено %d)" % tracked.progression.experience)
 
         # Бой 2: два гоблина (25 × 2 = 50 XP) — те же объекты игроков,
-        # прогрессия не пересоздаётся.
+        # прогрессия не пересоздаётся. A был заморожен с загрузки: позиция
+        # детерминирована, оживляем перед телепортом.
+        patrol_a.set_physics_process(true)
         player.global_position = patrol_a.global_position + Vector3(0.5, 0.9, 0.5)
         for i in range(30):
                 await physics_frame
