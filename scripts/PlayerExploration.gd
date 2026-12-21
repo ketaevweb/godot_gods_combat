@@ -77,6 +77,11 @@ static func ensure_actions() -> void:
 			InputMap.action_add_event(action, ev)
 
 
+## Запрос экрана персонажей/инвентаря (клавиша C). Решение — за GameFlow:
+## экран открывается только в исследовании, не в бою.
+signal character_screen_requested
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		# Мышь по X вращает тело (yaw), по Y — голову (pitch, ±89°).
@@ -87,6 +92,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Esc — переключение режима (клик-движение ↔ FPS).
 		mouse_captured = not mouse_captured
 		apply_mouse_mode()
+	elif event is InputEventKey and event.pressed and not event.echo \
+			and event.keycode == KEY_C:
+		# C — экран персонажей/инвентаря (откроет GameFlow, если исследование).
+		character_screen_requested.emit()
 	elif event is InputEventMouseButton and event.pressed \
 			and event.button_index == MOUSE_BUTTON_LEFT \
 			and click_move_enabled \

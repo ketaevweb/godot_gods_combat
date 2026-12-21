@@ -55,6 +55,8 @@ var player: PlayerExploration
 var battle_arena: BattleArena
 ## Общий инвентарь партии: item_id → количество (пополняется лутом побед).
 var inventory: Inventory
+## Экран персонажей/инвентаря (клавиша C, только в исследовании).
+var _character_screen: CharacterScreen = null
 
 ## Патрули мира (подключаются к aggro в _ready).
 var _patrol_enemies: Array[PatrolEnemy] = []
@@ -76,6 +78,9 @@ func _ready() -> void:
 	_setup_patrol_enemies()
 	inventory = Inventory.new()
 	add_child(inventory)
+	_character_screen = CharacterScreen.new()
+	add_child(_character_screen)
+	player.character_screen_requested.connect(_on_character_screen_requested)
 	battle_arena.set_battle_active(false)
 	battle_arena.bm.battle_ended.connect(_on_battle_ended)
 	player.camera.current = true
@@ -97,6 +102,14 @@ func _setup_patrol_enemies() -> void:
 			_patrol_enemies.append(child)
 
 
+## Клавиша C: экран персонажей/инвентаря. Только в исследовании — в бою
+## и во время перехода запрос молча отклоняется.
+func _on_character_screen_requested() -> void:
+	if state != State.EXPLORATION:
+		return
+	_character_screen.toggle(battle_arena.players, inventory)
+
+
 ## Агрессия патруля: инициатор собирает соседей в reinforcement_radius —
 ## радиус считается ОТ ИНИЦИАТОРА («кто первый заметил, тот и приводит»,
 ## как в оригинале), не от игрока. Но сосед вступает в бой не мгновенно:
@@ -105,6 +118,10 @@ func _setup_patrol_enemies() -> void:
 ## отменяет его прибытие.
 func _on_patrol_aggro(_player: Node3D, initiator: PatrolEnemy) -> void:
 	if state != State.EXPLORATION:
+		# Проигравший «гонку» в одном кадре патруль (два заметили игрока
+		# одновременно) остался бы замороженным: mark_aggro уже поставлен,
+		# а бой запустит другой — отпускаем его обратно в патруль.
+		initiator.reset_aggro()
 		return
 	state = State.TRANSITION
 	_active_patrols.clear()

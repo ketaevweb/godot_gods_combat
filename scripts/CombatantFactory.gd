@@ -42,6 +42,7 @@ static func create(display_name: String, team: Combatant.Team, row: Combatant.Ro
 	c.team = team
 	c.row = row
 	c.max_hp = max_hp
+	c.base_max_hp = max_hp  # база до бонуса выносливости (Combatant.initialize)
 	c.speed = speed
 	c.actions = actions
 	if team == Combatant.Team.PLAYER:
