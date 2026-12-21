@@ -48,7 +48,8 @@ func _ready() -> void:
 	battle_arena.set_battle_active(false)
 	battle_arena.bm.battle_ended.connect(_on_battle_ended)
 	player.camera.current = true
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	# Курсорный режим принадлежит игроку (по умолчанию — клик-движение,
+	# Esc переключает): PlayerExploration применил его в своём _ready.
 
 
 func _on_battle_requested(enemy_group: PackedStringArray, trigger: BattleTrigger) -> void:
@@ -89,12 +90,17 @@ func _on_battle_ended(player_won: bool) -> void:
 		return
 	state = State.TRANSITION
 	if not player_won:
-		# Поражение: мир перезапускается целиком (триггеры возвращаются).
 		if get_tree().current_scene != null:
 			get_tree().reload_current_scene()
+		else:
+			# headless / нет current_scene: не оставляем мир в TRANSITION
+			state = State.EXPLORATION
+			_return_to_exploration()
 		return
 	# Даём увидеть баннер победы, затем возвращаемся в исследование.
 	await get_tree().create_timer(victory_banner_delay).timeout
+	if not is_instance_valid(self):
+		return
 	if _active_trigger != null:
 		if _active_trigger.one_shot:
 			_active_trigger.queue_free()
@@ -107,7 +113,8 @@ func _return_to_exploration() -> void:
 	exploration_mode.show()
 	exploration_mode.process_mode = Node.PROCESS_MODE_INHERIT
 	player.camera.current = true
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	# Восстанавливаем курсорный режим игрока (клик-движение или FPS).
+	player.apply_mouse_mode()
 	state = State.EXPLORATION
 
 

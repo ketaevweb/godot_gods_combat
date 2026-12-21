@@ -11,6 +11,7 @@ func _ready() -> void:
 	_build_environment()
 	_build_floor()
 	_build_props()
+	_build_navigation()
 
 
 func _build_environment() -> void:
@@ -121,3 +122,45 @@ func _add_rock(base: Vector3, size: Vector3) -> void:
 	mat.albedo_color = Color(0.45, 0.45, 0.48)
 	box_mesh.material = mat
 	body.add_child(mesh)
+
+
+## Навигационная сетка для клик-движения: печётся из StaticBody3D-коллайдеров
+## (пол, деревья, камни) — препятствия вырезаются автоматически. Если парсинг
+## не дал геометрии (headless-специфика), срабатывает прямоугольный фолбэк
+## по размеру пола: клик-движение работает и без обхода препятствий.
+func _build_navigation() -> void:
+	var region := NavigationRegion3D.new()
+	region.name = "NavigationRegion"
+	add_child(region)
+
+	var nav_mesh := NavigationMesh.new()
+	# cell_height меньше дефолтной (0.25): recast поднимает поверхность
+	# сетки на ~2 вертикальные ячейки — при 0.1 сетка ложится на пол
+	# (смещение 0.2 меньше waypoint-дистанции агента 0.4). Клетку КАРТЫ
+	# переводим в те же 0.1: мисматч карты и сетки даёт rasterization
+	# errors на рёбрах. agent_max_climb кратен ячейке — без потери точности.
+	NavigationServer3D.map_set_cell_height(get_world_3d().navigation_map, 0.1)
+	nav_mesh.cell_height = 0.1
+	nav_mesh.agent_radius = 0.5
+	nav_mesh.agent_height = 1.8
+	nav_mesh.agent_max_climb = 0.2
+	nav_mesh.agent_max_slope = 45.0
+	nav_mesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	nav_mesh.geometry_collision_mask = 0xFFFFFFFF
+
+	var source := NavigationMeshSourceGeometryData3D.new()
+	NavigationServer3D.parse_source_geometry_data(nav_mesh, source, self)
+	NavigationServer3D.bake_from_source_geometry_data(nav_mesh, source)
+
+	if nav_mesh.get_polygon_count() == 0:
+		nav_mesh.clear()
+		var half := FLOOR_SIZE.x / 2.0
+		nav_mesh.vertices = PackedVector3Array([
+			Vector3(-half, 0, -half),
+			Vector3(half, 0, -half),
+			Vector3(half, 0, half),
+			Vector3(-half, 0, half),
+		])
+		nav_mesh.add_polygon(PackedInt32Array([0, 1, 2, 3]))
+
+	region.navigation_mesh = nav_mesh

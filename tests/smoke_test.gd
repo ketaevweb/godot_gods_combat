@@ -37,6 +37,8 @@ func _initialize() -> void:
 	await _test_formation_tween_independent()
 	await _test_arena_scene()
 	await _test_world_flow()
+	await _test_click_move()
+	_test_label_height_from_aabb()
 	print("\nИтог: провалов — %d" % failures)
 	quit(1 if failures > 0 else 0)
 
@@ -484,3 +486,126 @@ func _test_world_flow() -> void:
 	check(not is_instance_valid(camp), "one_shot-триггер удалён после победы")
 	check(is_instance_valid(shrine), "повторяемый триггер остался")
 	world.queue_free()
+
+
+## --- 17. Клик-движение через NavigationAgent3D. ---
+func _test_click_move() -> void:
+	print("\n-- Клик-движение (NavigationAgent3D) --")
+	var packed := load("res://scenes/World.tscn") as PackedScene
+	check(packed != null, "World.tscn загружается")
+	if packed == null:
+		return
+	var world := packed.instantiate()
+	root.add_child(world)
+	# NavigationServer3D синкается на физике — ждём, чтобы навмеш был готов.
+	for i in range(3):
+		await physics_frame
+
+	var player: PlayerExploration = world.get_node("ExplorationMode/Player")
+	check(player.nav_agent != null, "у игрока есть NavigationAgent3D")
+	check(player.nav_agent.get_navigation_map().is_valid(), "навигационная карта действительна")
+
+	var start_pos := player.global_position
+	var target_pos := start_pos + Vector3(2.5, 0.0, 0.0)
+	player.move_to_world(target_pos)
+	check(player.has_move_target(), "цель клика установлена")
+
+	for i in range(15):
+		await physics_frame
+	var moved := player.global_position.distance_to(start_pos)
+	check(moved > 0.4, "игрок движется к точке клика (прошёл %.2f м)" % moved)
+
+	# WASD имеет приоритет: нажатие клавиши отменяет цель клика.
+	Input.action_press("move_left")
+	await physics_frame
+	await physics_frame
+	Input.action_release("move_left")
+	check(not player.has_move_target(), "WASD отменяет клик-движение")
+
+	# Дойти до цели полностью.
+	player.global_position = start_pos
+	player.velocity = Vector3.ZERO
+	await physics_frame
+	await physics_frame
+	var near_target := start_pos + Vector3(1.5, 0.0, 0.0)
+	player.move_to_world(near_target)
+	for i in range(60):
+		await physics_frame
+		if not player.has_move_target():
+			break
+	var arrival := Vector2(
+		player.global_position.x - near_target.x,
+		player.global_position.z - near_target.z
+	).length()
+	check(arrival < 0.7, "игрок дошёл до цели клика по XZ (%.2f)" % arrival)
+
+	world.queue_free()
+
+
+## --- 18. Высота меток из AABB: высокая модель — метки выше. ---
+func _test_label_height_from_aabb() -> void:
+	print("\n-- Высота меток по AABB --")
+	var c := Combatant.new()
+	c.display_name = "Высокий"
+	c.team = Combatant.Team.PLAYER
+	c.row = Combatant.Row.FRONT
+	c.max_hp = 50
+	c.speed = 10
+	root.add_child(c)
+
+	# Модель-капсула высотой 3.0 (выше стандартной 1.7).
+	var tall := MeshInstance3D.new()
+	var mesh := CapsuleMesh.new()
+	mesh.radius = 0.5
+	mesh.height = 3.0
+	tall.mesh = mesh
+	tall.position = Vector3(0, 1.5, 0)
+	c.add_child(tall)
+	c.visual = tall
+
+	CombatantFactory._attach_labels(c)
+
+	var name_label: Label3D = null
+	var marker: Label3D = null
+	for child in c.get_children():
+		if child is Label3D:
+			if child.text == "Высокий":
+				name_label = child
+			elif child.text == ">> ХОД":
+				marker = child
+
+	check(name_label != null, "метка имени создана")
+	check(marker != null, "маркер хода создан")
+	if name_label and marker:
+		check(name_label.position.y > 3.0,
+			"метка имени выше AABB высокой модели (y=%.2f > 3.0)" % name_label.position.y)
+		check(marker.position.y > name_label.position.y,
+			"маркер хода выше метки имени")
+
+	# Стандартная капсула: метка остаётся на ~2.0, как раньше.
+	var c2 := Combatant.new()
+	c2.display_name = "Стандарт"
+	c2.team = Combatant.Team.PLAYER
+	c2.row = Combatant.Row.FRONT
+	c2.max_hp = 50
+	c2.speed = 10
+	root.add_child(c2)
+	var std := MeshInstance3D.new()
+	var mesh2 := CapsuleMesh.new()
+	mesh2.radius = 0.4
+	mesh2.height = 1.7
+	std.mesh = mesh2
+	std.position = Vector3(0, 0.85, 0)
+	c2.add_child(std)
+	c2.visual = std
+
+	CombatantFactory._attach_labels(c2)
+	var label2: Label3D = null
+	for child in c2.get_children():
+		if child is Label3D and child.text == "Стандарт":
+			label2 = child
+	check(label2 != null and absf(label2.position.y - 2.0) < 0.1,
+		"стандартная капсула: метка на ~2.0 (y=%.2f)" % (label2.position.y if label2 else 0.0))
+
+	c.queue_free()
+	c2.queue_free()
