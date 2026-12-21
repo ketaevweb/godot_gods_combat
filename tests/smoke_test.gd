@@ -17,595 +17,743 @@ var _battle_result: Variant = null
 
 
 func _initialize() -> void:
-	# На момент _initialize() root ещё не вошёл в дерево: Node3D, добавленные
-	# сейчас, не получили бы _ready и глобальных трансформов. Ждём первый кадр.
-	await process_frame
-	print("\n=== SMOKE TEST: боевая система ===")
-	_test_resources()
-	_test_ap_economy()
-	_test_defend_multiplier()
-	_test_turn_order_and_dead_skip()
-	_test_melee_validation()
-	_test_ai_lowest_hp_and_forced_defend()
-	_test_ai_no_reachable_targets()
-	_test_formation_switch()
-	_test_battle_end()
-	_test_overkill_damage()
-	_test_ally_heal()
-	_test_multi_action_mode()
-	_test_ai_closes_turn_idempotently()
-	await _test_formation_tween_independent()
-	await _test_arena_scene()
-	await _test_world_flow()
-	await _test_click_move()
-	_test_label_height_from_aabb()
-	print("\nИтог: провалов — %d" % failures)
-	quit(1 if failures > 0 else 0)
+        # На момент _initialize() root ещё не вошёл в дерево: Node3D, добавленные
+        # сейчас, не получили бы _ready и глобальных трансформов. Ждём первый кадр.
+        await process_frame
+        print("\n=== SMOKE TEST: боевая система ===")
+        _test_resources()
+        _test_ap_economy()
+        _test_defend_multiplier()
+        _test_turn_order_and_dead_skip()
+        _test_melee_validation()
+        _test_ai_lowest_hp_and_forced_defend()
+        _test_ai_no_reachable_targets()
+        _test_formation_switch()
+        _test_battle_end()
+        _test_overkill_damage()
+        _test_ally_heal()
+        _test_multi_action_mode()
+        _test_ai_closes_turn_idempotently()
+        await _test_formation_tween_independent()
+        await _test_arena_scene()
+        await _test_world_flow()
+        await _test_click_move()
+        await _test_model_visual()
+        _test_label_height_from_aabb()
+        await _test_world_defeat()
+        await _test_click_input_path()
+        print("\nИтог: провалов — %d" % failures)
+        quit(1 if failures > 0 else 0)
 
 
 func check(cond: bool, msg: String) -> void:
-	if cond:
-		print("  [PASS] " + msg)
-	else:
-		failures += 1
-		print("  [FAIL] " + msg)
+        if cond:
+                print("  [PASS] " + msg)
+        else:
+                failures += 1
+                print("  [FAIL] " + msg)
 
 
 func _make_bm(rules: BattleRules) -> BattleManager:
-	_bm = BattleManager.new()
-	_bm.rules = rules
-	root.add_child(_bm)
-	return _bm
+        _bm = BattleManager.new()
+        _bm.rules = rules
+        root.add_child(_bm)
+        return _bm
 
 
 func _make_c(c_name: String, team: Combatant.Team, row: Combatant.Row,
-		hp: int, speed: int, actions: Array[ActionData]) -> Combatant:
-	var c := CombatantFactory.create(c_name, team, row, hp, speed, actions, false)
-	root.add_child(c)
-	return c
+                hp: int, speed: int, actions: Array[ActionData]) -> Combatant:
+        var c := CombatantFactory.create(c_name, team, row, hp, speed, actions, false)
+        root.add_child(c)
+        return c
 
 
 func _new_formation() -> Formation:
-	var f := Formation.new()
-	root.add_child(f)
-	return f
+        var f := Formation.new()
+        root.add_child(f)
+        return f
 
 
 ## --- Утилита-«драйвер»: автоматически выполняет действия за бойцов. ---
 func _drive_turn(c: Combatant) -> void:
-	_order.append(c.display_name)
-	if not c.is_alive():
-		_dead_seen = true
-		return
-	if _turns >= _turn_limit:
-		return
-	_turns += 1
-	if _auto_attack:
-		for action in c.actions:
-			if not _bm.can_perform(c, action):
-				continue
-			if action.needs_target():
-				var targets := _bm.get_valid_targets(c, action)
-				if targets.is_empty():
-					continue
-				var target := targets[0]
-				for t in targets:
-					if t.hp < target.hp:
-						target = t
-				_bm.perform_action(c, action, target)
-				return
-			_bm.perform_action(c, action, c)
-			return
-	else:
-		_bm.perform_action(c, ActionLibrary.DEFEND, c)
+        _order.append(c.display_name)
+        if not c.is_alive():
+                _dead_seen = true
+                return
+        if _turns >= _turn_limit:
+                return
+        _turns += 1
+        if _auto_attack:
+                for action in c.actions:
+                        if not _bm.can_perform(c, action):
+                                continue
+                        if action.needs_target():
+                                var targets := _bm.get_valid_targets(c, action)
+                                if targets.is_empty():
+                                        continue
+                                var target := targets[0]
+                                for t in targets:
+                                        if t.hp < target.hp:
+                                                target = t
+                                _bm.perform_action(c, action, target)
+                                return
+                        _bm.perform_action(c, action, c)
+                        return
+        else:
+                _bm.perform_action(c, ActionLibrary.DEFEND, c)
 
 
 ## --- 1. Ресурсы .tres загружаются и соответствуют задуманному балансу. ---
 func _test_resources() -> void:
-	print("\n-- Ресурсы (.tres) --")
-	var meteor := load("res://resources/actions/meteor.tres") as ActionData
-	check(meteor != null and meteor.ap_cost == 7 and meteor.range_type == ActionData.RangeType.RANGED,
-		"meteor.tres: 7 AP, дальний тип")
-	var defend := load("res://resources/actions/defend.tres") as ActionData
-	check(defend != null and defend.ap_cost == 0 and defend.type == ActionData.Type.DEFEND,
-		"defend.tres: 0 AP, защита")
-	var rules := load("res://resources/rules/default_rules.tres") as BattleRules
-	check(rules != null and rules.start_ap == 4 and rules.defend_ap_gain == 3 and rules.max_ap == 10,
-		"default_rules.tres: старт 4 / +3 за защиту / кап 10")
-	check(ActionLibrary.POWER_STRIKE.power == 14, "ActionLibrary: POWER_STRIKE 14 силы")
+        print("\n-- Ресурсы (.tres) --")
+        var meteor := load("res://resources/actions/meteor.tres") as ActionData
+        check(meteor != null and meteor.ap_cost == 7 and meteor.range_type == ActionData.RangeType.RANGED,
+                "meteor.tres: 7 AP, дальний тип")
+        var defend := load("res://resources/actions/defend.tres") as ActionData
+        check(defend != null and defend.ap_cost == 0 and defend.type == ActionData.Type.DEFEND,
+                "defend.tres: 0 AP, защита")
+        var rules := load("res://resources/rules/default_rules.tres") as BattleRules
+        check(rules != null and rules.start_ap == 4 and rules.defend_ap_gain == 3 and rules.max_ap == 10,
+                "default_rules.tres: старт 4 / +3 за защиту / кап 10")
+        check(ActionLibrary.POWER_STRIKE.power == 14, "ActionLibrary: POWER_STRIKE 14 силы")
 
 
 ## --- 2. AP-экономика: старт, накопление, кап, «dry turn». ---
 func _test_ap_economy() -> void:
-	print("\n-- AP-экономика --")
-	var rules := BattleRules.new()
-	var mage := _make_c("Маг-тест", Combatant.Team.PLAYER, Combatant.Row.BACK, 30, 12, ActionLibrary.mage_set())
-	mage.initialize(rules)
-	check(mage.current_ap == 4, "старт боя: 4 AP")
-	check(not mage.can_afford(ActionLibrary.METEOR), "метеор (7 AP) недоступен при старте")
-	mage.execute_defend()
-	check(mage.current_ap == 7, "защита: 4 + 3 = 7")
-	check(mage.can_afford(ActionLibrary.METEOR), "после одной защиты метеор доступен")
-	mage.spend_ap(ActionLibrary.METEOR.ap_cost)
-	check(mage.current_ap == 0, "каст метеора при 7 AP: остаток 0")
-	mage.execute_defend()
-	mage.execute_defend()
-	check(mage.current_ap == 6 and not mage.can_afford(ActionLibrary.METEOR),
-		"каст с 7 AP (остаток 0): двух защит МАЛО (6 < 7) — нужно три")
-	mage.execute_defend()
-	check(mage.current_ap == 9 and mage.can_afford(ActionLibrary.METEOR),
-		"третья защита: 9 AP — метеор доступен")
-	var cap := _make_c("Капа", Combatant.Team.PLAYER, Combatant.Row.BACK, 30, 12, ActionLibrary.mage_set())
-	cap.initialize(rules)
-	cap.execute_defend()
-	cap.execute_defend()
-	check(cap.current_ap == 10, "кап AP: 4 + 3 + 3 = 10 (не 11)")
-	cap.spend_ap(ActionLibrary.METEOR.ap_cost)
-	cap.execute_defend()
-	cap.execute_defend()
-	check(cap.current_ap == 9 and cap.can_afford(ActionLibrary.METEOR),
-		"каст с капа 10 (остаток 3): двух защит достаточно (3 + 3 + 3 = 9)")
+        print("\n-- AP-экономика --")
+        var rules := BattleRules.new()
+        var mage := _make_c("Маг-тест", Combatant.Team.PLAYER, Combatant.Row.BACK, 30, 12, ActionLibrary.mage_set())
+        mage.initialize(rules)
+        check(mage.current_ap == 4, "старт боя: 4 AP")
+        check(not mage.can_afford(ActionLibrary.METEOR), "метеор (7 AP) недоступен при старте")
+        mage.execute_defend()
+        check(mage.current_ap == 7, "защита: 4 + 3 = 7")
+        check(mage.can_afford(ActionLibrary.METEOR), "после одной защиты метеор доступен")
+        mage.spend_ap(ActionLibrary.METEOR.ap_cost)
+        check(mage.current_ap == 0, "каст метеора при 7 AP: остаток 0")
+        mage.execute_defend()
+        mage.execute_defend()
+        check(mage.current_ap == 6 and not mage.can_afford(ActionLibrary.METEOR),
+                "каст с 7 AP (остаток 0): двух защит МАЛО (6 < 7) — нужно три")
+        mage.execute_defend()
+        check(mage.current_ap == 9 and mage.can_afford(ActionLibrary.METEOR),
+                "третья защита: 9 AP — метеор доступен")
+        var cap := _make_c("Капа", Combatant.Team.PLAYER, Combatant.Row.BACK, 30, 12, ActionLibrary.mage_set())
+        cap.initialize(rules)
+        cap.execute_defend()
+        cap.execute_defend()
+        check(cap.current_ap == 10, "кап AP: 4 + 3 + 3 = 10 (не 11)")
+        cap.spend_ap(ActionLibrary.METEOR.ap_cost)
+        cap.execute_defend()
+        cap.execute_defend()
+        check(cap.current_ap == 9 and cap.can_afford(ActionLibrary.METEOR),
+                "каст с капа 10 (остаток 3): двух защит достаточно (3 + 3 + 3 = 9)")
 
 
 ## --- 3. Защита уменьшает урон; сброс в начале своего хода. ---
 func _test_defend_multiplier() -> void:
-	print("\n-- Защита и урон --")
-	var rules := BattleRules.new()
-	var tank := _make_c("Танк", Combatant.Team.PLAYER, Combatant.Row.FRONT, 50, 5, ActionLibrary.warrior_set())
-	tank.initialize(rules)
-	var dmg := tank.take_damage(10)
-	check(dmg == 10 and tank.hp == 40, "без защиты урон полный")
-	tank.execute_defend()
-	dmg = tank.take_damage(10)
-	check(dmg == 5 and tank.hp == 35, "в защите урон ×0.5")
-	tank.reset_defend_flag()
-	dmg = tank.take_damage(10)
-	check(dmg == 10 and tank.hp == 25, "сброс защиты: урон снова полный")
+        print("\n-- Защита и урон --")
+        var rules := BattleRules.new()
+        var tank := _make_c("Танк", Combatant.Team.PLAYER, Combatant.Row.FRONT, 50, 5, ActionLibrary.warrior_set())
+        tank.initialize(rules)
+        var dmg := tank.take_damage(10)
+        check(dmg == 10 and tank.hp == 40, "без защиты урон полный")
+        tank.execute_defend()
+        dmg = tank.take_damage(10)
+        check(dmg == 5 and tank.hp == 35, "в защите урон ×0.5")
+        tank.reset_defend_flag()
+        dmg = tank.take_damage(10)
+        check(dmg == 10 and tank.hp == 25, "сброс защиты: урон снова полный")
 
 
 ## --- 4. Порядок ходов по скорости; мёртвые не ходят. ---
 func _test_turn_order_and_dead_skip() -> void:
-	print("\n-- Порядок ходов и пропуск мёртвых --")
-	var bm := _make_bm(BattleRules.new())
-	var fast := _make_c("Быстрый", Combatant.Team.PLAYER, Combatant.Row.FRONT, 40, 12, ActionLibrary.warrior_set())
-	var mid := _make_c("Средний", Combatant.Team.ENEMY, Combatant.Row.FRONT, 40, 8, ActionLibrary.goblin_set())
-	var slow := _make_c("Медленный", Combatant.Team.ENEMY, Combatant.Row.FRONT, 40, 5, ActionLibrary.goblin_set())
-	_order.clear()
-	_turns = 0
-	_turn_limit = 6
-	_dead_seen = false
-	_auto_attack = false
-	bm.turn_started.connect(_drive_turn)
-	var players: Array[Combatant] = [fast]
-	var enemies: Array[Combatant] = [mid, slow]
-	bm.start_battle(players, enemies, _new_formation())
-	check(_order[0] == "Быстрый" and _order[1] == "Средний" and _order[2] == "Медленный",
-		"порядок по скорости: 12 → 8 → 5")
-	mid.hp = 0
-	_order.clear()
-	_turns = 0
-	bm.end_turn()
-	check(not _order.has("Средний"), "мёртвый боец не получает ход")
-	check(not _dead_seen, "turn_started не приходит мёртвым")
-	bm.turn_started.disconnect(_drive_turn)
+        print("\n-- Порядок ходов и пропуск мёртвых --")
+        var bm := _make_bm(BattleRules.new())
+        var fast := _make_c("Быстрый", Combatant.Team.PLAYER, Combatant.Row.FRONT, 40, 12, ActionLibrary.warrior_set())
+        var mid := _make_c("Средний", Combatant.Team.ENEMY, Combatant.Row.FRONT, 40, 8, ActionLibrary.goblin_set())
+        var slow := _make_c("Медленный", Combatant.Team.ENEMY, Combatant.Row.FRONT, 40, 5, ActionLibrary.goblin_set())
+        _order.clear()
+        _turns = 0
+        _turn_limit = 6
+        _dead_seen = false
+        _auto_attack = false
+        bm.turn_started.connect(_drive_turn)
+        var players: Array[Combatant] = [fast]
+        var enemies: Array[Combatant] = [mid, slow]
+        bm.start_battle(players, enemies, _new_formation())
+        check(_order[0] == "Быстрый" and _order[1] == "Средний" and _order[2] == "Медленный",
+                "порядок по скорости: 12 → 8 → 5")
+        mid.hp = 0
+        _order.clear()
+        _turns = 0
+        bm.end_turn()
+        check(not _order.has("Средний"), "мёртвый боец не получает ход")
+        check(not _dead_seen, "turn_started не приходит мёртвым")
+        bm.turn_started.disconnect(_drive_turn)
 
 
 ## --- 5. Формация: ближний бой только по/из переднего ряда. ---
 func _test_melee_validation() -> void:
-	print("\n-- Формация и ближний бой --")
-	var bm := _make_bm(BattleRules.new())
-	var formation := _new_formation()
-	var warrior := _make_c("Воин", Combatant.Team.PLAYER, Combatant.Row.FRONT, 50, 10, ActionLibrary.warrior_set())
-	var mage := _make_c("Маг", Combatant.Team.PLAYER, Combatant.Row.BACK, 30, 12, ActionLibrary.mage_set())
-	var goblin := _make_c("Гоблин", Combatant.Team.ENEMY, Combatant.Row.FRONT, 24, 7, ActionLibrary.goblin_set())
-	var shaman := _make_c("Шаман", Combatant.Team.ENEMY, Combatant.Row.BACK, 28, 9, ActionLibrary.mage_set())
-	var players: Array[Combatant] = [warrior, mage]
-	var enemies: Array[Combatant] = [goblin, shaman]
-	bm.start_battle(players, enemies, formation)
-	var melee_targets := bm.get_valid_targets(warrior, ActionLibrary.BASIC_ATTACK)
-	check(melee_targets.size() == 1 and melee_targets[0] == goblin,
-		"ближний бой: виден только передний ряд врага")
-	var ranged_targets := bm.get_valid_targets(mage, ActionLibrary.FIREBALL)
-	check(ranged_targets.size() == 2, "дальний бой: видны оба ряда")
-	warrior.row = Combatant.Row.BACK
-	check(bm.get_valid_targets(warrior, ActionLibrary.BASIC_ATTACK).is_empty(),
-		"ближний бой ИЗ заднего ряда невозможен")
-	warrior.row = Combatant.Row.FRONT
-	goblin.hp = 0
-	melee_targets = bm.get_valid_targets(warrior, ActionLibrary.BASIC_ATTACK)
-	check(melee_targets.size() == 1 and melee_targets[0] == shaman,
-		"передний ряд пал — задний достижим ближним боем")
+        print("\n-- Формация и ближний бой --")
+        var bm := _make_bm(BattleRules.new())
+        var formation := _new_formation()
+        var warrior := _make_c("Воин", Combatant.Team.PLAYER, Combatant.Row.FRONT, 50, 10, ActionLibrary.warrior_set())
+        var mage := _make_c("Маг", Combatant.Team.PLAYER, Combatant.Row.BACK, 30, 12, ActionLibrary.mage_set())
+        var goblin := _make_c("Гоблин", Combatant.Team.ENEMY, Combatant.Row.FRONT, 24, 7, ActionLibrary.goblin_set())
+        var shaman := _make_c("Шаман", Combatant.Team.ENEMY, Combatant.Row.BACK, 28, 9, ActionLibrary.mage_set())
+        var players: Array[Combatant] = [warrior, mage]
+        var enemies: Array[Combatant] = [goblin, shaman]
+        bm.start_battle(players, enemies, formation)
+        var melee_targets := bm.get_valid_targets(warrior, ActionLibrary.BASIC_ATTACK)
+        check(melee_targets.size() == 1 and melee_targets[0] == goblin,
+                "ближний бой: виден только передний ряд врага")
+        var ranged_targets := bm.get_valid_targets(mage, ActionLibrary.FIREBALL)
+        check(ranged_targets.size() == 2, "дальний бой: видны оба ряда")
+        warrior.row = Combatant.Row.BACK
+        check(bm.get_valid_targets(warrior, ActionLibrary.BASIC_ATTACK).is_empty(),
+                "ближний бой ИЗ заднего ряда невозможен")
+        warrior.row = Combatant.Row.FRONT
+        goblin.hp = 0
+        melee_targets = bm.get_valid_targets(warrior, ActionLibrary.BASIC_ATTACK)
+        check(melee_targets.size() == 1 and melee_targets[0] == shaman,
+                "передний ряд пал — задний достижим ближним боем")
 
 
 ## --- 6. ИИ: слабейшая цель; при 0 AP — вынужденная защита. ---
 func _test_ai_lowest_hp_and_forced_defend() -> void:
-	print("\n-- ИИ: слабейшая цель и вынужденная защита --")
-	var bm := _make_bm(BattleRules.new())
-	var ai := EnemyAI.new()
-	root.add_child(ai)
-	ai.setup(bm)
-	ai.think_delay = 0.0
-	var weak := _make_c("Раненый", Combatant.Team.PLAYER, Combatant.Row.FRONT, 20, 3, ActionLibrary.warrior_set())
-	var healthy := _make_c("Здоровый", Combatant.Team.PLAYER, Combatant.Row.FRONT, 60, 2, ActionLibrary.warrior_set())
-	var brute := _make_c("Бугай", Combatant.Team.ENEMY, Combatant.Row.FRONT, 40, 9, ActionLibrary.warrior_set())
-	var players: Array[Combatant] = [weak, healthy]
-	var enemies: Array[Combatant] = [brute]
-	bm.start_battle(players, enemies, _new_formation())
-	check(weak.hp == 20 - ActionLibrary.POWER_STRIKE.power,
-		"ИИ бьёт цель с наименьшим HP сильнейшим доступным действием")
-	brute.current_ap = 0
-	bm.end_turn()
-	bm.end_turn()
-	check(brute.is_defending and brute.current_ap == 3,
-		"при 0 AP ИИ «вынужденно защищается» (+3 AP)")
+        print("\n-- ИИ: слабейшая цель и вынужденная защита --")
+        var bm := _make_bm(BattleRules.new())
+        var ai := EnemyAI.new()
+        root.add_child(ai)
+        ai.setup(bm)
+        ai.think_delay = 0.0
+        var weak := _make_c("Раненый", Combatant.Team.PLAYER, Combatant.Row.FRONT, 20, 3, ActionLibrary.warrior_set())
+        var healthy := _make_c("Здоровый", Combatant.Team.PLAYER, Combatant.Row.FRONT, 60, 2, ActionLibrary.warrior_set())
+        var brute := _make_c("Бугай", Combatant.Team.ENEMY, Combatant.Row.FRONT, 40, 9, ActionLibrary.warrior_set())
+        var players: Array[Combatant] = [weak, healthy]
+        var enemies: Array[Combatant] = [brute]
+        bm.start_battle(players, enemies, _new_formation())
+        check(weak.hp == 20 - ActionLibrary.POWER_STRIKE.power,
+                "ИИ бьёт цель с наименьшим HP сильнейшим доступным действием")
+        brute.current_ap = 0
+        bm.end_turn()
+        bm.end_turn()
+        check(brute.is_defending and brute.current_ap == 3,
+                "при 0 AP ИИ «вынужденно защищается» (+3 AP)")
 
 
 ## --- 7. ИИ без достижимых целей (задний ряд + только ближний бой). ---
 func _test_ai_no_reachable_targets() -> void:
-	print("\n-- ИИ: нет достижимых целей --")
-	var bm := _make_bm(BattleRules.new())
-	var ai := EnemyAI.new()
-	root.add_child(ai)
-	ai.setup(bm)
-	ai.think_delay = 0.0
-	var knight := _make_c("Рыцарь", Combatant.Team.PLAYER, Combatant.Row.FRONT, 50, 4, ActionLibrary.warrior_set())
-	var imp := _make_c("Бес", Combatant.Team.ENEMY, Combatant.Row.BACK, 20, 8, ActionLibrary.goblin_set())
-	var players: Array[Combatant] = [knight]
-	var enemies: Array[Combatant] = [imp]
-	bm.start_battle(players, enemies, _new_formation())
-	check(imp.is_defending, "ИИ в заднем ряду с одним ближним боем защищается")
+        print("\n-- ИИ: нет достижимых целей --")
+        var bm := _make_bm(BattleRules.new())
+        var ai := EnemyAI.new()
+        root.add_child(ai)
+        ai.setup(bm)
+        ai.think_delay = 0.0
+        var knight := _make_c("Рыцарь", Combatant.Team.PLAYER, Combatant.Row.FRONT, 50, 4, ActionLibrary.warrior_set())
+        var imp := _make_c("Бес", Combatant.Team.ENEMY, Combatant.Row.BACK, 20, 8, ActionLibrary.goblin_set())
+        var players: Array[Combatant] = [knight]
+        var enemies: Array[Combatant] = [imp]
+        bm.start_battle(players, enemies, _new_formation())
+        check(imp.is_defending, "ИИ в заднем ряду с одним ближним боем защищается")
 
 
 ## --- 8. Смена ряда: свободные слоты и запрет при заполненном ряду. ---
 func _test_formation_switch() -> void:
-	print("\n-- Смена ряда --")
-	var bm := _make_bm(BattleRules.new())
-	var formation := _new_formation()
-	var squad: Array[Combatant] = []
-	for i in range(4):
-		squad.append(_make_c("Задний-%d" % (i + 1), Combatant.Team.PLAYER,
-			Combatant.Row.BACK, 20, 4 - i, ActionLibrary.goblin_set()))
-	var leader := _make_c("Передний", Combatant.Team.PLAYER, Combatant.Row.FRONT, 30, 9, ActionLibrary.warrior_set())
-	squad.append(leader)
-	var empty: Array[Combatant] = []
-	bm.start_battle(squad, empty, formation)
-	check(not bm.can_perform(leader, ActionLibrary.SWITCH_POSITION),
-		"задний ряд заполнен — смена недоступна")
+        print("\n-- Смена ряда --")
+        var bm := _make_bm(BattleRules.new())
+        var formation := _new_formation()
+        var squad: Array[Combatant] = []
+        for i in range(4):
+                squad.append(_make_c("Задний-%d" % (i + 1), Combatant.Team.PLAYER,
+                        Combatant.Row.BACK, 20, 4 - i, ActionLibrary.goblin_set()))
+        var leader := _make_c("Передний", Combatant.Team.PLAYER, Combatant.Row.FRONT, 30, 9, ActionLibrary.warrior_set())
+        squad.append(leader)
+        var empty: Array[Combatant] = []
+        bm.start_battle(squad, empty, formation)
+        check(not bm.can_perform(leader, ActionLibrary.SWITCH_POSITION),
+                "задний ряд заполнен — смена недоступна")
 
-	var bm2 := _make_bm(BattleRules.new())
-	var f2 := _new_formation()
-	var a := _make_c("А", Combatant.Team.PLAYER, Combatant.Row.FRONT, 30, 9, ActionLibrary.warrior_set())
-	var dummy := _make_c("Манекен", Combatant.Team.ENEMY, Combatant.Row.FRONT, 999, 1, ActionLibrary.goblin_set())
-	var players: Array[Combatant] = [a]
-	var enemies: Array[Combatant] = [dummy]
-	bm2.start_battle(players, enemies, f2)
-	check(bm2.can_perform(a, ActionLibrary.SWITCH_POSITION), "задний ряд свободен — смена доступна")
-	bm2.perform_action(a, ActionLibrary.SWITCH_POSITION, a)
-	check(a.row == Combatant.Row.BACK, "смена ряда: передний → задний")
-	check(not bm2.is_battle_over, "бой продолжается после смены ряда")
+        var bm2 := _make_bm(BattleRules.new())
+        var f2 := _new_formation()
+        var a := _make_c("А", Combatant.Team.PLAYER, Combatant.Row.FRONT, 30, 9, ActionLibrary.warrior_set())
+        var dummy := _make_c("Манекен", Combatant.Team.ENEMY, Combatant.Row.FRONT, 999, 1, ActionLibrary.goblin_set())
+        var players: Array[Combatant] = [a]
+        var enemies: Array[Combatant] = [dummy]
+        bm2.start_battle(players, enemies, f2)
+        check(bm2.can_perform(a, ActionLibrary.SWITCH_POSITION), "задний ряд свободен — смена доступна")
+        bm2.perform_action(a, ActionLibrary.SWITCH_POSITION, a)
+        check(a.row == Combatant.Row.BACK, "смена ряда: передний → задний")
+        check(not bm2.is_battle_over, "бой продолжается после смены ряда")
 
 
 ## --- 9. Конец боя: сигнал победы. ---
 func _test_battle_end() -> void:
-	print("\n-- Конец боя --")
-	var bm := _make_bm(BattleRules.new())
-	_battle_result = null
-	bm.battle_ended.connect(_on_battle_ended)
-	var hero := _make_c("Герой", Combatant.Team.PLAYER, Combatant.Row.FRONT, 99, 10, ActionLibrary.warrior_set())
-	var imp := _make_c("Бес", Combatant.Team.ENEMY, Combatant.Row.FRONT, 6, 5, ActionLibrary.goblin_set())
-	var players: Array[Combatant] = [hero]
-	var enemies: Array[Combatant] = [imp]
-	bm.start_battle(players, enemies, _new_formation())
-	bm.perform_action(hero, ActionLibrary.BASIC_ATTACK, imp)
-	check(not imp.is_alive(), "атака добивает цель")
-	check(_battle_result == true, "сигнал battle_ended(true)")
-	bm.battle_ended.disconnect(_on_battle_ended)
+        print("\n-- Конец боя --")
+        var bm := _make_bm(BattleRules.new())
+        _battle_result = null
+        bm.battle_ended.connect(_on_battle_ended)
+        var hero := _make_c("Герой", Combatant.Team.PLAYER, Combatant.Row.FRONT, 99, 10, ActionLibrary.warrior_set())
+        var imp := _make_c("Бес", Combatant.Team.ENEMY, Combatant.Row.FRONT, 6, 5, ActionLibrary.goblin_set())
+        var players: Array[Combatant] = [hero]
+        var enemies: Array[Combatant] = [imp]
+        bm.start_battle(players, enemies, _new_formation())
+        bm.perform_action(hero, ActionLibrary.BASIC_ATTACK, imp)
+        check(not imp.is_alive(), "атака добивает цель")
+        check(_battle_result == true, "сигнал battle_ended(true)")
+        bm.battle_ended.disconnect(_on_battle_ended)
 
 
 func _on_battle_ended(player_won: bool) -> void:
-	_battle_result = player_won
+        _battle_result = player_won
 
 
 ## --- 10. Демо-сцена целиком: tscn, UI, ИИ, полный цикл хода. ---
 func _test_arena_scene() -> void:
-	print("\n-- Демо-сцена (UI + ИИ + полный цикл) --")
-	var packed := load("res://scenes/BattleArena.tscn") as PackedScene
-	check(packed != null, "BattleArena.tscn загружается")
-	if packed == null:
-		return
-	var arena := packed.instantiate()
-	root.add_child(arena)
-	var bm: BattleManager = arena.bm
-	check(bm != null and bm.combatants.size() == 8, "арена: 8 бойцов созданы")
-	check(bm.current_combatant != null, "арена: ход начался")
-	var acted := 0
-	for i in range(6):
-		if bm.is_battle_over:
-			break
-		var c: Combatant = bm.current_combatant
-		if c == null or c.team != Combatant.Team.PLAYER:
-			await create_timer(0.7).timeout
-			continue
-		if bm.perform_action(c, ActionLibrary.DEFEND, c):
-			acted += 1
-		await create_timer(0.7).timeout
-	check(acted > 0, "арена: действия игрока выполняются")
-	check(not bm.is_battle_over, "арена: бой продолжается")
-	arena.queue_free()
+        print("\n-- Демо-сцена (UI + ИИ + полный цикл) --")
+        var packed := load("res://scenes/BattleArena.tscn") as PackedScene
+        check(packed != null, "BattleArena.tscn загружается")
+        if packed == null:
+                return
+        var arena := packed.instantiate()
+        root.add_child(arena)
+        var bm: BattleManager = arena.bm
+        check(bm != null and bm.combatants.size() == 8, "арена: 8 бойцов созданы")
+        check(bm.current_combatant != null, "арена: ход начался")
+        var acted := 0
+        for i in range(6):
+                if bm.is_battle_over:
+                        break
+                var c: Combatant = bm.current_combatant
+                if c == null or c.team != Combatant.Team.PLAYER:
+                        await create_timer(0.7).timeout
+                        continue
+                if bm.perform_action(c, ActionLibrary.DEFEND, c):
+                        acted += 1
+                await create_timer(0.7).timeout
+        check(acted > 0, "арена: действия игрока выполняются")
+        check(not bm.is_battle_over, "арена: бой продолжается")
+        arena.queue_free()
 
 
 ## --- 11. Оверкилл: take_damage возвращает фактически снятые HP. ---
 func _test_overkill_damage() -> void:
-	print("\n-- Оверкилл: фактический урон --")
-	var rules := BattleRules.new()
-	var fragile := _make_c("Хрупкий", Combatant.Team.PLAYER, Combatant.Row.FRONT, 5, 5, ActionLibrary.goblin_set())
-	fragile.initialize(rules)
-	var dmg := fragile.take_damage(20)
-	check(dmg == 5 and fragile.hp == 0, "при 5 HP и 20 урона теряется ровно 5 HP (не «-20»)")
+        print("\n-- Оверкилл: фактический урон --")
+        var rules := BattleRules.new()
+        var fragile := _make_c("Хрупкий", Combatant.Team.PLAYER, Combatant.Row.FRONT, 5, 5, ActionLibrary.goblin_set())
+        fragile.initialize(rules)
+        var dmg := fragile.take_damage(20)
+        check(dmg == 5 and fragile.hp == 0, "при 5 HP и 20 урона теряется ровно 5 HP (не «-20»)")
 
 
 ## --- 12. Лечение союзника: ITEM + ALLY, полный HP исключается из целей. ---
 func _test_ally_heal() -> void:
-	print("\n-- Лечение союзника (ALLY) --")
-	var bm := _make_bm(BattleRules.new())
-	var healer := _make_c("Лекарь", Combatant.Team.PLAYER, Combatant.Row.BACK, 30, 12, ActionLibrary.mage_set())
-	var tank := _make_c("Танк", Combatant.Team.PLAYER, Combatant.Row.FRONT, 50, 5, ActionLibrary.warrior_set())
-	var imp := _make_c("Манекен", Combatant.Team.ENEMY, Combatant.Row.FRONT, 999, 1, ActionLibrary.goblin_set())
-	var players: Array[Combatant] = [healer, tank]
-	var enemies: Array[Combatant] = [imp]
-	bm.start_battle(players, enemies, _new_formation())
-	check(ActionLibrary.ALLY_HEAL.needs_target(), "ALLY-предмет требует выбора цели")
-	# Все союзники на полном HP — лечить некого: целей нет, кнопка отключена.
-	check(bm.get_valid_targets(healer, ActionLibrary.ALLY_HEAL).is_empty(),
-		"полный HP исключён из целей лечения")
-	check(not bm.can_perform(healer, ActionLibrary.ALLY_HEAL),
-		"лечить некого — действие недоступно (can_perform = false)")
-	# Раненый союзник появляется в целях, полный — нет.
-	tank.hp = 30
-	var targets := bm.get_valid_targets(healer, ActionLibrary.ALLY_HEAL)
-	check(targets.has(tank) and not targets.has(healer),
-		"цели ALLY — только раненые союзники")
-	var ok := bm.perform_action(healer, ActionLibrary.ALLY_HEAL, tank)
-	check(ok and tank.hp == 30 + ActionLibrary.ALLY_HEAL.power,
-		"лечение выбранного союзника применяется")
+        print("\n-- Лечение союзника (ALLY) --")
+        var bm := _make_bm(BattleRules.new())
+        var healer := _make_c("Лекарь", Combatant.Team.PLAYER, Combatant.Row.BACK, 30, 12, ActionLibrary.mage_set())
+        var tank := _make_c("Танк", Combatant.Team.PLAYER, Combatant.Row.FRONT, 50, 5, ActionLibrary.warrior_set())
+        var imp := _make_c("Манекен", Combatant.Team.ENEMY, Combatant.Row.FRONT, 999, 1, ActionLibrary.goblin_set())
+        var players: Array[Combatant] = [healer, tank]
+        var enemies: Array[Combatant] = [imp]
+        bm.start_battle(players, enemies, _new_formation())
+        check(ActionLibrary.ALLY_HEAL.needs_target(), "ALLY-предмет требует выбора цели")
+        # Все союзники на полном HP — лечить некого: целей нет, кнопка отключена.
+        check(bm.get_valid_targets(healer, ActionLibrary.ALLY_HEAL).is_empty(),
+                "полный HP исключён из целей лечения")
+        check(not bm.can_perform(healer, ActionLibrary.ALLY_HEAL),
+                "лечить некого — действие недоступно (can_perform = false)")
+        # Раненый союзник появляется в целях, полный — нет.
+        tank.hp = 30
+        var targets := bm.get_valid_targets(healer, ActionLibrary.ALLY_HEAL)
+        check(targets.has(tank) and not targets.has(healer),
+                "цели ALLY — только раненые союзники")
+        var ok := bm.perform_action(healer, ActionLibrary.ALLY_HEAL, tank)
+        check(ok and tank.hp == 30 + ActionLibrary.ALLY_HEAL.power,
+                "лечение выбранного союзника применяется")
 
 
 ## --- 13. Режим нескольких действий: ход продолжается, бой заканчивается сразу. ---
 func _test_multi_action_mode() -> void:
-	print("\n-- Режим нескольких действий за тур --")
-	var rules := BattleRules.new()
-	rules.one_action_per_turn = false
-	var bm := _make_bm(rules)
-	_battle_result = null
-	bm.battle_ended.connect(_on_battle_ended)
-	var hero := _make_c("Герой", Combatant.Team.PLAYER, Combatant.Row.FRONT, 99, 10, ActionLibrary.warrior_set())
-	var imp := _make_c("Бес", Combatant.Team.ENEMY, Combatant.Row.FRONT, 20, 5, ActionLibrary.goblin_set())
-	var players: Array[Combatant] = [hero]
-	var enemies: Array[Combatant] = [imp]
-	bm.start_battle(players, enemies, _new_formation())
-	check(bm.perform_action(hero, ActionLibrary.BASIC_ATTACK, imp) and bm.current_combatant == hero,
-		"действие не завершает ход (current_combatant прежний)")
-	check(not bm.is_battle_over, "бой продолжается после первого действия")
-	bm.perform_action(hero, ActionLibrary.POWER_STRIKE, imp)
-	check(not imp.is_alive() and bm.is_battle_over and _battle_result == true,
-		"добивание врага завершает бой сразу, без «Завершить ход»")
-	bm.battle_ended.disconnect(_on_battle_ended)
+        print("\n-- Режим нескольких действий за тур --")
+        var rules := BattleRules.new()
+        rules.one_action_per_turn = false
+        var bm := _make_bm(rules)
+        _battle_result = null
+        bm.battle_ended.connect(_on_battle_ended)
+        var hero := _make_c("Герой", Combatant.Team.PLAYER, Combatant.Row.FRONT, 99, 10, ActionLibrary.warrior_set())
+        var imp := _make_c("Бес", Combatant.Team.ENEMY, Combatant.Row.FRONT, 20, 5, ActionLibrary.goblin_set())
+        var players: Array[Combatant] = [hero]
+        var enemies: Array[Combatant] = [imp]
+        bm.start_battle(players, enemies, _new_formation())
+        check(bm.perform_action(hero, ActionLibrary.BASIC_ATTACK, imp) and bm.current_combatant == hero,
+                "действие не завершает ход (current_combatant прежний)")
+        check(not bm.is_battle_over, "бой продолжается после первого действия")
+        bm.perform_action(hero, ActionLibrary.POWER_STRIKE, imp)
+        check(not imp.is_alive() and bm.is_battle_over and _battle_result == true,
+                "добивание врага завершает бой сразу, без «Завершить ход»")
+        bm.battle_ended.disconnect(_on_battle_ended)
 
 
 ## --- 14. ИИ в мульти-режиме закрывает свой ход; повторное закрытие — no-op. ---
 func _test_ai_closes_turn_idempotently() -> void:
-	print("\n-- ИИ: закрытие хода в мульти-режиме --")
-	var rules := BattleRules.new()
-	rules.one_action_per_turn = false
-	var bm := _make_bm(rules)
-	var ai := EnemyAI.new()
-	root.add_child(ai)
-	ai.setup(bm)
-	ai.think_delay = 0.0
-	var hero := _make_c("Герой", Combatant.Team.PLAYER, Combatant.Row.FRONT, 99, 4, ActionLibrary.warrior_set())
-	var brute := _make_c("Бугай", Combatant.Team.ENEMY, Combatant.Row.FRONT, 40, 9, ActionLibrary.goblin_set())
-	var players: Array[Combatant] = [hero]
-	var enemies: Array[Combatant] = [brute]
-	bm.start_battle(players, enemies, _new_formation())
-	check(bm.current_combatant == hero, "ИИ закрыл свой ход после действия (ход не завис)")
-	ai._after_enemy_action(brute)
-	check(bm.current_combatant == hero, "повторное закрытие хода не трогает чужой ход")
+        print("\n-- ИИ: закрытие хода в мульти-режиме --")
+        var rules := BattleRules.new()
+        rules.one_action_per_turn = false
+        var bm := _make_bm(rules)
+        var ai := EnemyAI.new()
+        root.add_child(ai)
+        ai.setup(bm)
+        ai.think_delay = 0.0
+        var hero := _make_c("Герой", Combatant.Team.PLAYER, Combatant.Row.FRONT, 99, 4, ActionLibrary.warrior_set())
+        var brute := _make_c("Бугай", Combatant.Team.ENEMY, Combatant.Row.FRONT, 40, 9, ActionLibrary.goblin_set())
+        var players: Array[Combatant] = [hero]
+        var enemies: Array[Combatant] = [brute]
+        bm.start_battle(players, enemies, _new_formation())
+        check(bm.current_combatant == hero, "ИИ закрыл свой ход после действия (ход не завис)")
+        ai._after_enemy_action(brute)
+        check(bm.current_combatant == hero, "повторное закрытие хода не трогает чужой ход")
 
 
 ## --- 15. Смена ряда: твины разных бойцов не мешают друг другу. ---
 func _test_formation_tween_independent() -> void:
-	print("\n-- Твины смены ряда --")
-	var bm := _make_bm(BattleRules.new())
-	var formation := _new_formation()
-	var a := _make_c("Первый", Combatant.Team.PLAYER, Combatant.Row.FRONT, 30, 9, ActionLibrary.warrior_set())
-	var b := _make_c("Второй", Combatant.Team.PLAYER, Combatant.Row.FRONT, 30, 8, ActionLibrary.warrior_set())
-	var dummy := _make_c("Манекен", Combatant.Team.ENEMY, Combatant.Row.FRONT, 999, 1, ActionLibrary.goblin_set())
-	var players: Array[Combatant] = [a, b]
-	var enemies: Array[Combatant] = [dummy]
-	bm.start_battle(players, enemies, formation)
-	# Обе смены почти одновременно: твин второго не должен убить твин первого
-	# (актуально для режима нескольких действий за тур).
-	check(formation.switch_row(a), "смена ряда первого бойца началась")
-	check(formation.switch_row(b), "смена ряда второго бойца началась")
-	await create_timer(0.7).timeout
-	var pos_a := formation.get_slot_position(Combatant.Team.PLAYER, Combatant.Row.BACK, 0)
-	var pos_b := formation.get_slot_position(Combatant.Team.PLAYER, Combatant.Row.BACK, 1)
-	check(a.global_position.distance_to(pos_a) < 0.05,
-		"первый боец доехал до нового слота (его твин не прерван)")
-	check(b.global_position.distance_to(pos_b) < 0.05,
-		"второй боец доехал до своего слота")
+        print("\n-- Твины смены ряда --")
+        var bm := _make_bm(BattleRules.new())
+        var formation := _new_formation()
+        var a := _make_c("Первый", Combatant.Team.PLAYER, Combatant.Row.FRONT, 30, 9, ActionLibrary.warrior_set())
+        var b := _make_c("Второй", Combatant.Team.PLAYER, Combatant.Row.FRONT, 30, 8, ActionLibrary.warrior_set())
+        var dummy := _make_c("Манекен", Combatant.Team.ENEMY, Combatant.Row.FRONT, 999, 1, ActionLibrary.goblin_set())
+        var players: Array[Combatant] = [a, b]
+        var enemies: Array[Combatant] = [dummy]
+        bm.start_battle(players, enemies, formation)
+        # Обе смены почти одновременно: твин второго не должен убить твин первого
+        # (актуально для режима нескольких действий за тур).
+        check(formation.switch_row(a), "смена ряда первого бойца началась")
+        check(formation.switch_row(b), "смена ряда второго бойца началась")
+        await create_timer(0.7).timeout
+        var pos_a := formation.get_slot_position(Combatant.Team.PLAYER, Combatant.Row.BACK, 0)
+        var pos_b := formation.get_slot_position(Combatant.Team.PLAYER, Combatant.Row.BACK, 1)
+        check(a.global_position.distance_to(pos_a) < 0.05,
+                "первый боец доехал до нового слота (его твин не прерван)")
+        check(b.global_position.distance_to(pos_b) < 0.05,
+                "второй боец доехал до своего слота")
 
 
 ## --- 16. Мир: исследование → бой → возврат (GameFlow + триггеры). ---
 func _test_world_flow() -> void:
-	print("\n-- Мир: исследование → бой → возврат --")
-	var packed := load("res://scenes/World.tscn") as PackedScene
-	check(packed != null, "World.tscn загружается")
-	if packed == null:
-		return
-	var world := packed.instantiate()
-	root.add_child(world)
-	var flow: GameFlow = world.get_node("GameFlow")
-	var arena: BattleArena = world.get_node("BattleArena")
-	var player: PlayerExploration = world.get_node("ExplorationMode/Player")
-	var camp: BattleTrigger = world.get_node("ExplorationMode/BattleTriggers/GoblinCamp")
-	var shrine: BattleTrigger = world.get_node("ExplorationMode/BattleTriggers/ShamanShrine")
+        print("\n-- Мир: исследование → бой → возврат --")
+        var packed := load("res://scenes/World.tscn") as PackedScene
+        check(packed != null, "World.tscn загружается")
+        if packed == null:
+                return
+        var world := packed.instantiate()
+        root.add_child(world)
+        var flow: GameFlow = world.get_node("GameFlow")
+        var arena: BattleArena = world.get_node("BattleArena")
+        var player: PlayerExploration = world.get_node("ExplorationMode/Player")
+        var camp: BattleTrigger = world.get_node("ExplorationMode/BattleTriggers/GoblinCamp")
+        var shrine: BattleTrigger = world.get_node("ExplorationMode/BattleTriggers/ShamanShrine")
 
-	check(flow.state == GameFlow.State.EXPLORATION, "старт: режим исследования")
-	check(not arena.visible and arena.bm.combatants.is_empty(), "арена скрыта, бой не запущен")
+        check(flow.state == GameFlow.State.EXPLORATION, "старт: режим исследования")
+        check(not arena.visible and arena.bm.combatants.is_empty(), "арена скрыта, бой не запущен")
 
-	# WASD-движение: зажимаем «вперёд» и даём поработать физике.
-	var start_pos := player.global_position
-	Input.action_press("move_forward")
-	for i in range(30):
-		await physics_frame
-	Input.action_release("move_forward")
-	check(player.global_position.distance_to(start_pos) > 1.0, "игрок перемещается (WASD)")
+        # WASD-движение: зажимаем «вперёд» и даём поработать физике.
+        var start_pos := player.global_position
+        Input.action_press("move_forward")
+        for i in range(30):
+                await physics_frame
+        Input.action_release("move_forward")
+        check(player.global_position.distance_to(start_pos) > 1.0, "игрок перемещается (WASD)")
 
-	# Вход в зону врага — GameFlow переключает в бой.
-	player.global_position = camp.global_position + Vector3(0.5, 0, 0.5)
-	for i in range(30):
-		await physics_frame
-	check(flow.state == GameFlow.State.BATTLE, "вход в зону врага включает бой")
-	check(arena.visible and arena.bm.combatants.size() == 4 + camp.enemy_group.size(),
-		"арена активна, враги собраны по каталогу (%d)" % camp.enemy_group.size())
+        # Вход в зону врага — GameFlow переключает в бой.
+        player.global_position = camp.global_position + Vector3(0.5, 0, 0.5)
+        for i in range(30):
+                await physics_frame
+        check(flow.state == GameFlow.State.BATTLE, "вход в зону врага включает бой")
+        check(arena.visible and arena.bm.combatants.size() == 4 + camp.enemy_group.size(),
+                "арена активна, враги собраны по каталогу (%d)" % camp.enemy_group.size())
 
-	# Повторный запрос во время боя игнорируется.
-	shrine.battle_requested.emit(shrine.enemy_group, shrine)
-	check(flow.state == GameFlow.State.BATTLE and arena.bm.combatants.size() == 4 + camp.enemy_group.size(),
-		"запрос боя во время боя игнорируется")
+        # Повторный запрос во время боя игнорируется.
+        shrine.battle_requested.emit(shrine.enemy_group, shrine)
+        check(flow.state == GameFlow.State.BATTLE and arena.bm.combatants.size() == 4 + camp.enemy_group.size(),
+                "запрос боя во время боя игнорируется")
 
-	# Победа: убиваем врагов и закрываем ход — ждём баннер и возврат.
-	for c in arena.bm.combatants:
-		if c.team == Combatant.Team.ENEMY:
-			c.take_damage(99999)
-	arena.bm.end_turn()
-	await create_timer(flow.victory_banner_delay + 0.4).timeout
-	check(flow.state == GameFlow.State.EXPLORATION, "победа возвращает в исследование")
-	check(not arena.visible, "арена скрыта после победы")
-	check(not is_instance_valid(camp), "one_shot-триггер удалён после победы")
-	check(is_instance_valid(shrine), "повторяемый триггер остался")
-	world.queue_free()
+        # Победа: убиваем врагов и закрываем ход — ждём баннер и возврат.
+        for c in arena.bm.combatants:
+                if c.team == Combatant.Team.ENEMY:
+                        c.take_damage(99999)
+        arena.bm.end_turn()
+        await create_timer(flow.victory_banner_delay + 0.4).timeout
+        check(flow.state == GameFlow.State.EXPLORATION, "победа возвращает в исследование")
+        check(not arena.visible, "арена скрыта после победы")
+        check(not is_instance_valid(camp), "one_shot-триггер удалён после победы")
+        check(is_instance_valid(shrine), "повторяемый триггер остался")
+        world.queue_free()
 
 
 ## --- 17. Клик-движение через NavigationAgent3D. ---
 func _test_click_move() -> void:
-	print("\n-- Клик-движение (NavigationAgent3D) --")
-	var packed := load("res://scenes/World.tscn") as PackedScene
-	check(packed != null, "World.tscn загружается")
-	if packed == null:
-		return
-	var world := packed.instantiate()
-	root.add_child(world)
-	# NavigationServer3D синкается на физике — ждём, чтобы навмеш был готов.
-	for i in range(3):
-		await physics_frame
+        print("\n-- Клик-движение (NavigationAgent3D) --")
+        var packed := load("res://scenes/World.tscn") as PackedScene
+        check(packed != null, "World.tscn загружается")
+        if packed == null:
+                return
+        var world := packed.instantiate()
+        root.add_child(world)
+        # NavigationServer3D синкается на физике — ждём, чтобы навмеш был готов.
+        for i in range(3):
+                await physics_frame
 
-	var player: PlayerExploration = world.get_node("ExplorationMode/Player")
-	check(player.nav_agent != null, "у игрока есть NavigationAgent3D")
-	check(player.nav_agent.get_navigation_map().is_valid(), "навигационная карта действительна")
+        var player: PlayerExploration = world.get_node("ExplorationMode/Player")
+        check(player.nav_agent != null, "у игрока есть NavigationAgent3D")
+        check(player.nav_agent.get_navigation_map().is_valid(), "навигационная карта действительна")
 
-	var start_pos := player.global_position
-	var target_pos := start_pos + Vector3(2.5, 0.0, 0.0)
-	player.move_to_world(target_pos)
-	check(player.has_move_target(), "цель клика установлена")
+        var start_pos := player.global_position
+        var target_pos := start_pos + Vector3(2.5, 0.0, 0.0)
+        player.move_to_world(target_pos)
+        check(player.has_move_target(), "цель клика установлена")
 
-	for i in range(15):
-		await physics_frame
-	var moved := player.global_position.distance_to(start_pos)
-	check(moved > 0.4, "игрок движется к точке клика (прошёл %.2f м)" % moved)
+        for i in range(15):
+                await physics_frame
+        var moved := player.global_position.distance_to(start_pos)
+        check(moved > 0.4, "игрок движется к точке клика (прошёл %.2f м)" % moved)
 
-	# WASD имеет приоритет: нажатие клавиши отменяет цель клика.
-	Input.action_press("move_left")
-	await physics_frame
-	await physics_frame
-	Input.action_release("move_left")
-	check(not player.has_move_target(), "WASD отменяет клик-движение")
+        # WASD имеет приоритет: нажатие клавиши отменяет цель клика.
+        Input.action_press("move_left")
+        await physics_frame
+        await physics_frame
+        Input.action_release("move_left")
+        check(not player.has_move_target(), "WASD отменяет клик-движение")
 
-	# Дойти до цели полностью.
-	player.global_position = start_pos
-	player.velocity = Vector3.ZERO
-	await physics_frame
-	await physics_frame
-	var near_target := start_pos + Vector3(1.5, 0.0, 0.0)
-	player.move_to_world(near_target)
-	for i in range(60):
-		await physics_frame
-		if not player.has_move_target():
-			break
-	var arrival := Vector2(
-		player.global_position.x - near_target.x,
-		player.global_position.z - near_target.z
-	).length()
-	check(arrival < 0.7, "игрок дошёл до цели клика по XZ (%.2f)" % arrival)
+        # Дойти до цели полностью.
+        player.global_position = start_pos
+        player.velocity = Vector3.ZERO
+        await physics_frame
+        await physics_frame
+        var near_target := start_pos + Vector3(1.5, 0.0, 0.0)
+        player.move_to_world(near_target)
+        for i in range(60):
+                await physics_frame
+                if not player.has_move_target():
+                        break
+        var arrival := Vector2(
+                player.global_position.x - near_target.x,
+                player.global_position.z - near_target.z
+        ).length()
+        check(arrival < 0.7, "игрок дошёл до цели клика по XZ (%.2f)" % arrival)
 
-	world.queue_free()
+        world.queue_free()
 
 
 ## --- 18. Высота меток из AABB: высокая модель — метки выше. ---
 func _test_label_height_from_aabb() -> void:
-	print("\n-- Высота меток по AABB --")
-	var c := Combatant.new()
-	c.display_name = "Высокий"
-	c.team = Combatant.Team.PLAYER
-	c.row = Combatant.Row.FRONT
-	c.max_hp = 50
-	c.speed = 10
-	root.add_child(c)
+        print("\n-- Высота меток по AABB --")
+        var c := Combatant.new()
+        c.display_name = "Высокий"
+        c.team = Combatant.Team.PLAYER
+        c.row = Combatant.Row.FRONT
+        c.max_hp = 50
+        c.speed = 10
+        root.add_child(c)
 
-	# Модель-капсула высотой 3.0 (выше стандартной 1.7).
-	var tall := MeshInstance3D.new()
-	var mesh := CapsuleMesh.new()
-	mesh.radius = 0.5
-	mesh.height = 3.0
-	tall.mesh = mesh
-	tall.position = Vector3(0, 1.5, 0)
-	c.add_child(tall)
-	c.visual = tall
+        # Модель-капсула высотой 3.0 (выше стандартной 1.7).
+        var tall := MeshInstance3D.new()
+        var mesh := CapsuleMesh.new()
+        mesh.radius = 0.5
+        mesh.height = 3.0
+        tall.mesh = mesh
+        tall.position = Vector3(0, 1.5, 0)
+        c.add_child(tall)
+        c.visual = tall
 
-	CombatantFactory._attach_labels(c)
+        CombatantFactory._attach_labels(c)
 
-	var name_label: Label3D = null
-	var marker: Label3D = null
-	for child in c.get_children():
-		if child is Label3D:
-			if child.text == "Высокий":
-				name_label = child
-			elif child.text == ">> ХОД":
-				marker = child
+        var name_label: Label3D = null
+        var marker: Label3D = null
+        for child in c.get_children():
+                if child is Label3D:
+                        if child.text == "Высокий":
+                                name_label = child
+                        elif child.text == ">> ХОД":
+                                marker = child
 
-	check(name_label != null, "метка имени создана")
-	check(marker != null, "маркер хода создан")
-	if name_label and marker:
-		check(name_label.position.y > 3.0,
-			"метка имени выше AABB высокой модели (y=%.2f > 3.0)" % name_label.position.y)
-		check(marker.position.y > name_label.position.y,
-			"маркер хода выше метки имени")
+        check(name_label != null, "метка имени создана")
+        check(marker != null, "маркер хода создан")
+        if name_label and marker:
+                check(name_label.position.y > 3.0,
+                        "метка имени выше AABB высокой модели (y=%.2f > 3.0)" % name_label.position.y)
+                check(marker.position.y > name_label.position.y,
+                        "маркер хода выше метки имени")
 
-	# Стандартная капсула: метка остаётся на ~2.0, как раньше.
-	var c2 := Combatant.new()
-	c2.display_name = "Стандарт"
-	c2.team = Combatant.Team.PLAYER
-	c2.row = Combatant.Row.FRONT
-	c2.max_hp = 50
-	c2.speed = 10
-	root.add_child(c2)
-	var std := MeshInstance3D.new()
-	var mesh2 := CapsuleMesh.new()
-	mesh2.radius = 0.4
-	mesh2.height = 1.7
-	std.mesh = mesh2
-	std.position = Vector3(0, 0.85, 0)
-	c2.add_child(std)
-	c2.visual = std
+        # Стандартная капсула: метка остаётся на ~2.0, как раньше.
+        var c2 := Combatant.new()
+        c2.display_name = "Стандарт"
+        c2.team = Combatant.Team.PLAYER
+        c2.row = Combatant.Row.FRONT
+        c2.max_hp = 50
+        c2.speed = 10
+        root.add_child(c2)
+        var std := MeshInstance3D.new()
+        var mesh2 := CapsuleMesh.new()
+        mesh2.radius = 0.4
+        mesh2.height = 1.7
+        std.mesh = mesh2
+        std.position = Vector3(0, 0.85, 0)
+        c2.add_child(std)
+        c2.visual = std
 
-	CombatantFactory._attach_labels(c2)
-	var label2: Label3D = null
-	for child in c2.get_children():
-		if child is Label3D and child.text == "Стандарт":
-			label2 = child
-	check(label2 != null and absf(label2.position.y - 2.0) < 0.1,
-		"стандартная капсула: метка на ~2.0 (y=%.2f)" % (label2.position.y if label2 else 0.0))
+        CombatantFactory._attach_labels(c2)
+        var label2: Label3D = null
+        for child in c2.get_children():
+                if child is Label3D and child.text == "Стандарт":
+                        label2 = child
+        check(label2 != null and absf(label2.position.y - 2.0) < 0.1,
+                "стандартная капсула: метка на ~2.0 (y=%.2f)" % (label2.position.y if label2 else 0.0))
 
-	c.queue_free()
-	c2.queue_free()
+        c.queue_free()
+        c2.queue_free()
+
+
+## --- 19. Модель вместо капсулы (KayKit): метки из AABB, затухание, фолбэк. ---
+func _test_model_visual() -> void:
+        print("\n-- Модель вместо капсулы (KayKit) --")
+        var rules := load("res://resources/rules/default_rules.tres") as BattleRules
+
+        # Боец с моделью: «Воин» → Knight.glb (Node3D-корень с мешами).
+        var c := CombatantFactory.create("Воин", Combatant.Team.PLAYER,
+                Combatant.Row.FRONT, 62, 8, ActionLibrary.warrior_set())
+        root.add_child(c)
+        await physics_frame
+        var meshes := c.visual.find_children("*", "MeshInstance3D", true, false)
+        check(meshes.size() > 0, "визуал — модель с мешами (%d)" % meshes.size())
+        check(c.marker != null, "маркер хода создан у модели")
+
+        # Эталон: верх геометрии по глобальным трансформам (модель в дереве).
+        var global_top := -1e9
+        for m in meshes:
+                var aabb: AABB = (m as MeshInstance3D).get_aabb()
+                for i in 8:
+                        global_top = maxf(global_top, ((m as Node3D).global_transform * aabb.get_endpoint(i)).y)
+        var top := CombatantFactory._visual_top(c)
+        check(absf(top - global_top) < 0.25,
+                "_visual_top сходится с глобальным AABB модели (%.2f ≈ %.2f)" % [top, global_top])
+
+        var name_label: Label3D = null
+        for child in c.get_children():
+                if child is Label3D and child.text == "Воин":
+                        name_label = child
+        check(name_label != null and absf(name_label.position.y - (top + 0.3)) < 0.01,
+                "метка имени на top+0.3 (y=%.2f)" % (name_label.position.y if name_label else 0.0))
+        check(top > 2.0, "модель выше капсулы (top=%.2f)" % top)
+        check(c.marker.position.y > name_label.position.y, "маркер выше метки имени")
+
+        # Смерть: _on_died не падает на Node3D-корне, затухание — всем мешам.
+        c.initialize(rules)
+        c.take_damage(99999)
+        check(not c.is_alive(), "боец мёртв")
+        var faded := true
+        for m in meshes:
+                if (m as GeometryInstance3D).transparency < 0.5:
+                        faded = false
+        check(faded, "смерть затухает все меши модели")
+
+        # Новый бой: initialize снимает затухание (боец не остаётся «призраком»).
+        c.initialize(rules)
+        var restored := true
+        for m in meshes:
+                if (m as GeometryInstance3D).transparency > 0.05:
+                        restored = false
+        check(restored, "initialize снимает затухание между боями")
+
+        # Суффикс номера: «Гоблин-1» маппится на «Гоблин» (модель Rogue).
+        var g := CombatantFactory.create("Гоблин-1", Combatant.Team.ENEMY,
+                Combatant.Row.FRONT, 24, 7, ActionLibrary.goblin_set())
+        root.add_child(g)
+        await physics_frame
+        check(g.visual.find_children("*", "MeshInstance3D", true, false).size() > 0,
+                "суффикс «-1» маппится на базовое имя (Гоблин)")
+
+        # Незнакомое имя — фолбэк на капсулу.
+        var f := CombatantFactory.create("Незнакомец", Combatant.Team.ENEMY,
+                Combatant.Row.FRONT, 24, 7, ActionLibrary.goblin_set())
+        root.add_child(f)
+        check(f.visual is MeshInstance3D, "незнакомое имя — фолбэк на капсулу")
+
+        c.queue_free()
+        g.queue_free()
+        f.queue_free()
+
+
+## --- 20. Поражение в headless: возврат в EXPLORATION без reload. ---
+func _test_world_defeat() -> void:
+        print("\n-- Поражение в headless --")
+        var packed := load("res://scenes/World.tscn") as PackedScene
+        var world := packed.instantiate()
+        root.add_child(world)
+        var flow: GameFlow = world.get_node("GameFlow")
+        var arena: BattleArena = world.get_node("BattleArena")
+        var player: PlayerExploration = world.get_node("ExplorationMode/Player")
+        var camp: BattleTrigger = world.get_node("ExplorationMode/BattleTriggers/GoblinCamp")
+        for i in range(3):
+                await physics_frame
+
+        player.global_position = camp.global_position
+        for i in range(30):
+                await physics_frame
+        check(flow.state == GameFlow.State.BATTLE, "вход в зону врага включает бой")
+        check(current_scene == null, "headless: current_scene нет (reload недоступен)")
+
+        for c in arena.bm.combatants:
+                if c.team == Combatant.Team.PLAYER:
+                        c.take_damage(99999)
+        arena.bm.end_turn()
+        for i in range(5):
+                await physics_frame
+        check(flow.state == GameFlow.State.EXPLORATION,
+                "поражение в headless возвращает EXPLORATION (не застревает в TRANSITION)")
+        check(not arena.visible, "арена скрыта после поражения")
+        check(world.get_node("ExplorationMode").visible, "исследование видно после поражения")
+        world.queue_free()
+
+
+## --- 21. Клик-путь целиком: push_input → рейкаст → притяжка к навмешу. ---
+func _test_click_input_path() -> void:
+        print("\n-- Клик-путь через push_input --")
+        var packed := load("res://scenes/World.tscn") as PackedScene
+        var world := packed.instantiate()
+        root.add_child(world)
+        for i in range(3):
+                await physics_frame
+        var player: PlayerExploration = world.get_node("ExplorationMode/Player")
+        var camera: Camera3D = player.camera
+        check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "режим клик-движения: курсор виден")
+
+        # Наводим камеру вниз: клик в центр экрана должен попасть в пол перед игроком.
+        player.head.rotation.x = deg_to_rad(-50.0)
+        await physics_frame
+        var vp := player.get_viewport()
+        var center := vp.get_visible_rect().size * 0.5
+        if center.x < 1.0:
+                center = Vector2(576, 324)
+        var from := camera.project_ray_origin(center)
+        var dir := camera.project_ray_normal(center)
+        check(dir.y < -0.1, "камера смотрит вниз (dir.y=%.2f)" % dir.y)
+
+        # Эталон: пересечение луча из центра экрана с полом (y=0).
+        var t := (0.0 - from.y) / dir.y
+        var expected: Vector3 = from + dir * t
+
+        var ev := InputEventMouseButton.new()
+        ev.button_index = MOUSE_BUTTON_LEFT
+        ev.pressed = true
+        ev.position = center
+        vp.push_input(ev)
+        check(player.has_move_target(), "push_input дошёл до контроллера, цель установлена")
+        if player.has_move_target():
+                var d := Vector2(
+                        player.nav_agent.target_position.x - expected.x,
+                        player.nav_agent.target_position.z - expected.z
+                ).length()
+                check(d < 1.0, "цель клика совпадает с ожидаемой точкой пола (%.2f)" % d)
+        player.cancel_move_target()
+        world.queue_free()

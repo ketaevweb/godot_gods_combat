@@ -1,7 +1,8 @@
 class_name CombatantFactory
-## Создание бойцов + демо-визуал. Высота меток вычисляется из AABB визуала:
+## Создание бойцов + визуал. Высота меток вычисляется из AABB визуала:
 ## модель выше капсулы (1.7 м) — метки автоматически поднимаются, не пересекая
-## геометрию.
+## геометрию. Бойцам с известными именами ставится модель KayKit (CC0),
+## незнакомым — демо-капсула (фолбэк).
 
 
 const PLAYER_COLOR := Color(0.35, 0.55, 0.95)
@@ -9,6 +10,21 @@ const ENEMY_COLOR := Color(0.9, 0.35, 0.3)
 const LABEL_OFFSET := 0.3
 const MARKER_OFFSET := 0.45
 const DEFAULT_HEIGHT := 1.7
+
+## Модели KayKit Adventurers 2.0 (CC0). Ключ — базовое имя бойца (суффиксы
+## «-1»/«-2» отрезаются: «Гоблин-2» → «Гоблин»). Origin моделей — в ногах
+## (низ AABB на y≈0), поэтому модель ставится без смещения. Добавьте своего
+## бойца, дописав строку сюда; незнакомое имя — фолбэк на капсулу.
+const MODEL_SCENES := {
+	"Воин": preload("res://assets/models/Knight.glb"),
+	"Варвар": preload("res://assets/models/Barbarian.glb"),
+	"Маг": preload("res://assets/models/Mage.glb"),
+	"Лучник": preload("res://assets/models/Ranger.glb"),
+	"Гоблин": preload("res://assets/models/Rogue.glb"),
+	"Разбойник": preload("res://assets/models/Rogue_Hooded.glb"),
+	"Шаман": preload("res://assets/models/Mage.glb"),
+	"Бугай": preload("res://assets/models/Barbarian.glb"),
+}
 
 
 static func create(display_name: String, team: Combatant.Team, row: Combatant.Row,
@@ -21,8 +37,32 @@ static func create(display_name: String, team: Combatant.Team, row: Combatant.Ro
 	c.speed = speed
 	c.actions = actions
 	if with_visual:
-		_attach_demo_visual(c)
+		_attach_model_visual(c)
 	return c
+
+
+## Модель по имени бойца, фолбэк — демо-капсула. Метки навешиваются в обоих
+## случаях: без _attach_labels у Combatant останется null-маркер и set_active
+## молча не сработает.
+static func _attach_model_visual(c: Combatant) -> void:
+	var scene: PackedScene = MODEL_SCENES.get(_model_key(c.display_name))
+	if scene == null:
+		_attach_demo_visual(c)
+		return
+	var model := scene.instantiate() as Node3D
+	model.position = Vector3.ZERO
+	c.add_child(model)
+	c.visual = model
+	_attach_labels(c)
+
+
+## Базовое имя: «Гоблин-2» → «Гоблин» (цифровой суффикс отрезается).
+static func _model_key(display_name: String) -> String:
+	var key := display_name
+	var idx := key.rfind("-")
+	if idx > 0 and key.substr(idx + 1).is_valid_int():
+		key = key.substr(0, idx)
+	return key.strip_edges()
 
 
 static func _attach_demo_visual(c: Combatant) -> void:
@@ -75,23 +115,27 @@ static func _attach_labels(c: Combatant) -> void:
 
 ## Верхняя точка AABB визуала в системе координат Combatant. visual — слот
 ## модели: в демо капсула (MeshInstance3D), в проде корень сцены модели
-## (Node3D с GeometryInstance3D-детьми). Обход рекурсивный, position.y
-## накапливается по уровням (поворот/масштаб не учитываются — при
-## нестандартной ориентации задайте высоту явно).
+## (Node3D с GeometryInstance3D-детьми). Работает до входа в дерево: полный
+## обход с композицией локальных трансформов (повороты/масштаб детей честно
+## применяются — в отличие от суммы position.y).
 static func _visual_top(c: Combatant) -> float:
 	if c.visual == null:
 		return DEFAULT_HEIGHT
-	return _top_in_parent(c.visual)
+	return _top_in_parent(c.visual, Transform3D.IDENTITY)
 
 
-## Максимальная Y-координата геометрии узла в системе координат его родителя.
-static func _top_in_parent(node: Node3D) -> float:
-	var top := 0.0
+## Максимальная Y-координата геометрии узла (в системе координат корня
+## визуала): AABB узла и всех детей, прогнанные через цепочку локальных
+## трансформов.
+static func _top_in_parent(node: Node3D, xform: Transform3D) -> float:
+	var local := xform * node.transform
+	var top := -1e9
 	if node is VisualInstance3D:
 		var aabb: AABB = (node as VisualInstance3D).get_aabb()
-		top = aabb.end.y
+		for i in 8:
+			var corner := aabb.get_endpoint(i)
+			top = maxf(top, (local * corner).y)
 	for child in node.get_children():
 		if child is Node3D:
-			var child_top := _top_in_parent(child)
-			top = maxf(top, child_top)
-	return node.position.y + top
+			top = maxf(top, _top_in_parent(child, local))
+	return top
