@@ -21,8 +21,9 @@ var trade_offer: Dictionary = {}
 
 func _ready():
     hide()
-    trading_system = TradingSystem.new()
-    add_child(trading_system)
+    if trading_system == null:
+        trading_system = TradingSystem.new()
+        add_child(trading_system)
     
     # Настройка сигналов
     close_button.pressed.connect(_on_close_pressed)

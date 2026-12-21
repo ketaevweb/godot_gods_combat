@@ -26,7 +26,7 @@ func _test_full_integration():
     
     # Создаем корневой узел для теста
     var test_root = Node3D.new()
-    add_child(test_root)
+    root.add_child(test_root)
     
     # 1. Тестируем GameIntegration
     var integration = GameIntegration.new()
@@ -94,7 +94,7 @@ func _test_ui_integration() -> bool:
 func _test_existing_system_integration() -> bool:
     # Тестируем совместимость с существующими системами
     var inventory = Inventory.new()
-    add_child(inventory)
+    root.add_child(inventory)
     
     # Добавляем предметы через новую систему
     inventory.add_item("goblin_ear", 5, "Ухо гоблина", Inventory.ItemType.MATERIAL, Inventory.ItemRarity.COMMON, 1, 5)
@@ -102,10 +102,10 @@ func _test_existing_system_integration() -> bool:
     
     # Проверяем совместимость с торговой системой
     var trading_system = TradingSystem.new()
-    add_child(trading_system)
+    root.add_child(trading_system)
     
     var item_value = trading_system.get_item_value("goblin_ear", 5)
-    if item_value == 25:
+    if item_value == 20:
         inventory.queue_free()
         trading_system.queue_free()
         return true

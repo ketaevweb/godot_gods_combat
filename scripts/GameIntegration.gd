@@ -39,7 +39,7 @@ func _integrate_with_game_flow():
     # Находим GameFlow в сцене
     var game_flow = get_tree().get_first_node_in_group("game_flow")
     if not game_flow:
-        push_error("GameFlow не найден в сцене!")
+        push_warning("GameFlow не найден — торговые посты и станции не добавлены (ожидаемо в unit-тестах)")
         return
     
     # Добавляем торговые точки в мир
@@ -130,12 +130,9 @@ func _setup_controls():
     # Добавляем клавишу для открытия меню крафтинга
     if not input_map.has_action("open_crafting"):
         var crafting_event = InputEventKey.new()
-        crafting_event.keycode = KEY_C
+        crafting_event.keycode = KEY_R  # KEY_C занято CharacterScreen
         input_map.add_action("open_crafting")
         input_map.action_add_event("open_crafting", crafting_event)
-    
-    # Подключаем обработчики
-    input_map.action_pressed.connect(_on_action_pressed)
 
 func _on_trading_post_entered(body: Node, npc_id: String):
     if body.is_in_group("player"):
@@ -159,6 +156,7 @@ func _open_trading_menu(npc_id: String, inventory: Dictionary, gold: int):
     if not trading_menu:
         trading_menu = load("res://scenes/TradingMenu.tscn").instantiate()
         add_child(trading_menu)
+        trading_menu.trading_system = trading_system  # Инъекция системы
     
     trading_menu.open_trade(npc_id, inventory, gold)
 
@@ -167,6 +165,7 @@ func _open_crafting_menu(inventory: Dictionary):
     if not crafting_menu:
         crafting_menu = load("res://scenes/CraftingMenu.tscn").instantiate()
         add_child(crafting_menu)
+        crafting_menu.crafting_system = crafting_system  # Инъекция системы
     
     crafting_menu.open_crafting(inventory)
 
@@ -175,8 +174,10 @@ func get_player_inventory() -> Dictionary:
     var game_flow = get_tree().get_first_node_in_group("game_flow")
     if game_flow and game_flow.has_node("Inventory"):
         var inventory_node = game_flow.get_node("Inventory")
-        var result = inventory_node.items.duplicate(true)  # Копируем словарь предметов
-        result["gold"] = inventory_node.gold  # Добавляем золото как отдельный ключ
+        var result := {}
+        for id in inventory_node.items:
+            result[id] = inventory_node.items[id].quantity        # int, не ItemData
+        result["gold"] = inventory_node.gold
         return result
     return {}
 
@@ -223,7 +224,7 @@ func test_trading_system():
         "gold": 100
     }
     
-    trading_system.test_trade("general_store", "goblin_ear", 2, test_inventory)
+    trading_system.execute_trade("general_store", "goblin_ear", 2, test_inventory)
     print("Тест торговли завершен")
 
 func test_crafting_system():
@@ -239,3 +240,29 @@ func test_crafting_system():
 func test_save_system():
     save_system.save_game()
     print("Тест сохранения завершен")
+
+func _sync_to_inventory() -> void:
+    # Синхронизировать изменения из player_inventory обратно в Inventory узел
+    var game_flow = get_tree().get_first_node_in_group("game_flow")
+    if game_flow and game_flow.has_node("Inventory"):
+        var inv = game_flow.get_node("Inventory")
+        inv.clear_inventory()
+        for id in get_player_inventory():
+            if id != "gold":
+                inv.add_item(id, get_player_inventory()[id])
+        inv.gold = get_player_gold()
+
+func _unhandled_input(event: InputEvent) -> void:
+    if event.is_action_pressed("open_trading"):
+        _on_action_pressed("open_trading")
+        get_viewport().set_input_as_handled()
+    elif event.is_action_pressed("open_crafting"):
+        _on_action_pressed("open_crafting")
+        get_viewport().set_input_as_handled()
+    elif event is InputEventKey and event.pressed and not event.echo:
+        if event.keycode == KEY_F5:
+            save_system.save_game()
+            get_viewport().set_input_as_handled()
+        elif event.keycode == KEY_F9:
+            save_system.load_game()
+            get_viewport().set_input_as_handled()

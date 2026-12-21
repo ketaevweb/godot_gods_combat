@@ -80,6 +80,7 @@ func _ready() -> void:
 	battle_arena = get_node(battle_arena_path) as BattleArena
 	_setup_patrol_enemies()
 	inventory = Inventory.new()
+	inventory.name = "Inventory"
 	add_child(inventory)
 	_character_screen = CharacterScreen.new()
 	add_child(_character_screen)

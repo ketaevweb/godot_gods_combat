@@ -19,8 +19,9 @@ var recipe_data: CraftingSystem.RecipeData = null
 
 func _ready():
     hide()
-    crafting_system = CraftingSystem.new()
-    add_child(crafting_system)
+    if crafting_system == null:
+        crafting_system = CraftingSystem.new()
+        add_child(crafting_system)
     
     # Настройка сигналов
     close_button.pressed.connect(_on_close_pressed)
