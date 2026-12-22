@@ -55,6 +55,9 @@ var player: PlayerExploration
 var battle_arena: BattleArena
 ## Общий инвентарь партии: item_id → количество (пополняется лутом побед).
 var inventory: Inventory
+## Журнал квестов партии: события kill/collect/talk двигают цели, награды
+## начисляет _on_quest_completed (опыт с умениями, золото, предметы).
+var quest_log: QuestLog
 ## Экран персонажей/инвентаря (клавиша C, только в исследовании).
 var _character_screen: CharacterScreen = null
 
@@ -82,6 +85,10 @@ func _ready() -> void:
 	inventory = Inventory.new()
 	inventory.name = "Inventory"
 	add_child(inventory)
+	quest_log = QuestLog.new()
+	quest_log.name = "QuestLog"
+	add_child(quest_log)
+	quest_log.quest_completed.connect(_on_quest_completed)
 	_character_screen = CharacterScreen.new()
 	add_child(_character_screen)
 	player.character_screen_requested.connect(_on_character_screen_requested)
@@ -111,7 +118,7 @@ func _setup_patrol_enemies() -> void:
 func _on_character_screen_requested() -> void:
 	if state != State.EXPLORATION:
 		return
-	_character_screen.toggle(battle_arena.players, inventory)
+	_character_screen.toggle(battle_arena.players, inventory, quest_log)
 
 
 ## Агрессия патруля: инициатор собирает соседей в reinforcement_radius —
@@ -308,6 +315,18 @@ func _grant_rewards() -> void:
 				"result": c.progression.add_experience(total_xp),
 			})
 	inventory.add_items(loot)
+	# Умения: новый уровень мог открыть действия класса — сразу в actions.
+	for entry in level_results:
+		var new_skills: Array = entry["result"].get("skills_unlocked", [])
+		if not new_skills.is_empty():
+			(entry["combatant"] as Combatant).apply_unlocked_skills(new_skills)
+	# Квесты: убийства и лут двигают цели активных квестов.
+	for c in battle_arena.bm.combatants:
+		if c.team != Combatant.Team.ENEMY or c.is_alive():
+			continue
+		quest_log.on_event("kill", _catalog_id_for(c.display_name), 1)
+	for drop in loot:
+		quest_log.on_event("collect", String(drop["item"]), int(drop["amount"]))
 	# Живые игроки доигрывают победу (клип Victory или подпрыгивание).
 	for c in battle_arena.bm.combatants:
 		if c.team == Combatant.Team.PLAYER and c.is_alive():
@@ -325,6 +344,40 @@ func _catalog_entry_for(display_name: String) -> Dictionary:
 		if String(enemy_catalog[id]["name"]) == key:
 			return enemy_catalog[id]
 	return {}
+
+
+## «Гоблин-2» → «goblin»: id каталога по базовому имени (для целей квестов).
+func _catalog_id_for(display_name: String) -> String:
+	var key := display_name
+	var idx := key.rfind("-")
+	if idx > 0 and key.substr(idx + 1).is_valid_int():
+		key = key.substr(0, idx)
+	for id in enemy_catalog:
+		if String(enemy_catalog[id]["name"]) == key:
+			return String(id)
+	return ""
+
+
+## Награды квеста: опыт всем игрокам с прогрессией (умения применяются
+## сразу), золото и предметы — в инвентарь партии.
+func _on_quest_completed(quest: Quest) -> void:
+	print("Квест выполнен: %s" % quest.title)
+	if quest.reward_xp > 0:
+		for c in battle_arena.players:
+			if c.progression == null:
+				continue
+			var res := c.progression.add_experience(quest.reward_xp)
+			var new_skills: Array = res.get("skills_unlocked", [])
+			if not new_skills.is_empty():
+				c.apply_unlocked_skills(new_skills)
+	if quest.reward_gold > 0:
+		inventory.gold += quest.reward_gold
+	for item in quest.reward_items:
+		var item_id := String(item.get("item", ""))
+		if item_id == "":
+			continue
+		inventory.add_item(item_id, int(item.get("amount", 1)),
+			String(item.get("name", LOOT_NAMES.get(item_id, item_id))))
 
 
 func _return_to_exploration() -> void:

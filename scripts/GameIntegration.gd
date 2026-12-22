@@ -17,6 +17,10 @@ func _ready():
     # Интегрируем с существующими системами
     _integrate_with_game_flow()
     
+    # Автозагрузка прогресса при старте мира (в headless — no-op: тесты
+    # обязаны видеть чистый мир, а не чужой сейв из user://).
+    save_system.try_load()
+    
     # Настраиваем управление
     _setup_controls()
     
@@ -48,12 +52,15 @@ func _integrate_with_game_flow():
     # Добавляем точки крафтинга
     _add_crafting_stations(game_flow)
     
-    # Интегрируем систему сохранений
-    game_flow.add_child(save_system)
+    # save_system уже ребёнок GameIntegration (см. _initialize_systems):
+    # он в дереве, таймеры и сигналы работают. Дополнительный
+    # game_flow.add_child(save_system) падал бы с «already has a parent».
     
-    # Подключаем сигналы
-    trading_system.trade_completed.connect(_on_trade_completed)
-    crafting_system.crafting_completed.connect(_on_crafting_completed)
+    # Подключаем сигналы сохранений. Сигналы завершения сделки
+    # (trade_completed / crafting_completed) эмитят МЕНЮ — они подключаются
+    # при создании меню в _open_trading_menu/_open_crafting_menu.
+    # У TradingSystem/CraftingSystem таких сигналов нет: подключение к
+    # несуществующему сигналу уронило бы _ready при живом GameFlow.
     save_system.save_completed.connect(_on_save_completed)
     save_system.load_completed.connect(_on_load_completed)
 
@@ -62,7 +69,10 @@ func _add_trading_posts(game_flow: GameFlow):
     var trading_posts = [
         {"id": "general_store", "position": Vector3(-10, 0, -10), "name": "Общий магазин"},
         {"id": "alchemist", "position": Vector3(10, 0, -10), "name": "Алхимическая лавка"},
-        {"id": "blacksmith", "position": Vector3(0, 0, 10), "name": "Кузница"}
+        # (0, 0, 13): пост не накрывает спавн игрока (0, 0.9, 8) — иначе
+        # Area3D открывает меню при загрузке мира, и панель перехватывает
+        # клики игрока (клик-движение ломается).
+        {"id": "blacksmith", "position": Vector3(0, 0, 13), "name": "Кузница"}
     ]
     
     for post_data in trading_posts:
@@ -136,50 +146,59 @@ func _setup_controls():
 
 func _on_trading_post_entered(body: Node, npc_id: String):
     if body.is_in_group("player"):
-        # Получаем инвентарь игрока
-        var player_inventory = get_player_inventory()
-        var player_gold = get_player_gold()
-        
-        # Открываем торговое меню
-        _open_trading_menu(npc_id, player_inventory, player_gold)
+        # Квест-хук: разговор с NPC (пост торговли) двигает цели «talk».
+        var flow := get_tree().get_first_node_in_group("game_flow") as GameFlow
+        if flow != null and flow.quest_log != null:
+            flow.quest_log.on_event("talk", npc_id, 1)
+        # Отдаём меню сам Inventory-узел: мутации идут напрямую в него.
+        var inv := get_player_inventory_node()
+        if inv != null:
+            _open_trading_menu(npc_id, inv, inv.gold)
 
 func _on_crafting_station_entered(body: Node, station_id: String):
     if body.is_in_group("player"):
-        # Получаем инвентарь игрока
-        var player_inventory = get_player_inventory()
-        
-        # Открываем меню крафтинга
-        _open_crafting_menu(player_inventory)
+        var inv := get_player_inventory_node()
+        if inv != null:
+            _open_crafting_menu(inv)
 
-func _open_trading_menu(npc_id: String, inventory: Dictionary, gold: int):
+func _open_trading_menu(npc_id: String, inv: Inventory, gold: int):
     # Создаем или обновляем торговое меню
     if not trading_menu:
-        trading_menu = load("res://scenes/TradingMenu.tscn").instantiate()
+        trading_menu = load("res://scenes/TradingMenu.tscn").instantiate() as TradingMenu
         add_child(trading_menu)
         trading_menu.trading_system = trading_system  # Инъекция системы
+        trading_menu.trade_completed.connect(_on_trade_completed)
     
-    trading_menu.open_trade(npc_id, inventory, gold)
+    trading_menu.open_trade(npc_id, inv, gold)
 
-func _open_crafting_menu(inventory: Dictionary):
+func _open_crafting_menu(inv: Inventory):
     # Создаем или обновляем меню крафтинга
     if not crafting_menu:
-        crafting_menu = load("res://scenes/CraftingMenu.tscn").instantiate()
+        crafting_menu = load("res://scenes/CraftingMenu.tscn").instantiate() as CraftingMenu
         add_child(crafting_menu)
         crafting_menu.crafting_system = crafting_system  # Инъекция системы
+        crafting_menu.crafting_completed.connect(_on_crafting_completed)
     
-    crafting_menu.open_crafting(inventory)
+    crafting_menu.open_crafting(inv)
+
+func get_player_inventory_node() -> Inventory:
+    # Inventory-узел GameFlow — источник правды для меню и сохранений.
+    var game_flow := get_tree().get_first_node_in_group("game_flow")
+    if game_flow == null or not game_flow.has_node("Inventory"):
+        return null
+    return game_flow.get_node("Inventory") as Inventory
 
 func get_player_inventory() -> Dictionary:
-    # Получаем инвентарь игрока из существующей системы
-    var game_flow = get_tree().get_first_node_in_group("game_flow")
-    if game_flow and game_flow.has_node("Inventory"):
-        var inventory_node = game_flow.get_node("Inventory")
-        var result := {}
-        for id in inventory_node.items:
-            result[id] = inventory_node.items[id].quantity        # int, не ItemData
-        result["gold"] = inventory_node.gold
-        return result
-    return {}
+    # Снимок-только-чтение {id: количество, "gold": int} — для отладки и
+    # тестов. Меню этот dict НЕ получают (работают с Inventory-узлом).
+    var inv := get_player_inventory_node()
+    if inv == null:
+        return {}
+    var result := {}
+    for id in inv.items:
+        result[id] = inv.items[id].quantity        # int, не ItemData
+    result["gold"] = inv.gold
+    return result
 
 func get_player_gold() -> int:
     # Получаем золото игрока
@@ -187,25 +206,25 @@ func get_player_gold() -> int:
     return inventory.get("gold", 0)
 
 func _on_action_pressed(action_name: String):
+    var inv := get_player_inventory_node()
+    if inv == null:
+        return
     if action_name == "open_trading":
         # Открываем торговое меню
-        _open_trading_menu("general_store", get_player_inventory(), get_player_gold())
+        _open_trading_menu("general_store", inv, inv.gold)
     elif action_name == "open_crafting":
         # Открываем меню крафтинга
-        _open_crafting_menu(get_player_inventory())
+        _open_crafting_menu(inv)
 
 func _on_trade_completed():
-    # Торговля завершена
+    # Торговля завершена: меню мутировало Inventory-узел напрямую, поэтому
+    # никакая «обратная синхронизация» не нужна — остаётся автосохранение.
     print("Торговля успешно завершена!")
-    
-    # Сохраняем игру
     save_system.save_game()
 
 func _on_crafting_completed():
-    # Крафтинг завершен
+    # Крафт завершен: результат уже в Inventory-узле — автосохраняем.
     print("Предмет успешно создан!")
-    
-    # Сохраняем игру
     save_system.save_game()
 
 func _on_save_completed():
@@ -240,17 +259,6 @@ func test_crafting_system():
 func test_save_system():
     save_system.save_game()
     print("Тест сохранения завершен")
-
-func _sync_to_inventory() -> void:
-    # Синхронизировать изменения из player_inventory обратно в Inventory узел
-    var game_flow = get_tree().get_first_node_in_group("game_flow")
-    if game_flow and game_flow.has_node("Inventory"):
-        var inv = game_flow.get_node("Inventory")
-        inv.clear_inventory()
-        for id in get_player_inventory():
-            if id != "gold":
-                inv.add_item(id, get_player_inventory()[id])
-        inv.gold = get_player_gold()
 
 func _unhandled_input(event: InputEvent) -> void:
     if event.is_action_pressed("open_trading"):

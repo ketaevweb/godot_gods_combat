@@ -14,6 +14,12 @@ const POINTS_PER_LEVEL := 5  # 5 очков за уровень (демо-док
 ## (в источниках только факт «опыт → уровень → очки»), калибруется.
 @export var experience_to_next: int = 100
 @export var attribute_points: int = 0
+## Класс персонажа — ключ SkillBook: определяет базовый набор действий
+## и то, какие умения открываются уровнями (устанавливает _spawn_players).
+@export var character_class: String = "warrior"
+## Изученные умения (ключи SkillBook.SKILLS); наполняется в add_experience,
+## восстанавливается сейвом.
+@export var unlocked_skills: Array[String] = []
 @export var attributes: Dictionary = {
 	"vitality": 5,      # Ausdauer — выносливость
 	"dexterity": 5,     # Wendigkeit — ловкость
@@ -24,7 +30,10 @@ const POINTS_PER_LEVEL := 5  # 5 очков за уровень (демо-док
 
 
 ## Начисляет опыт (сумма за всех побеждённых врагов). Возвращает итог:
-## был ли повышение уровня и сколько очков добавлено — UI панели наград.
+## был ли повышение уровня и сколько очков добавлено — UI панели наград, —
+## и список новых умений (ActionData), открывшихся достигнутым уровнем
+## (SkillBook.unlock_for_level); боец применяет их через
+## Combatant.apply_unlocked_skills.
 func add_experience(amount: int) -> Dictionary:
 	var result := {"leveled_up": false, "levels_gained": 0, "points_gained": 0}
 	experience += amount
@@ -36,6 +45,8 @@ func add_experience(amount: int) -> Dictionary:
 		result["leveled_up"] = true
 		result["levels_gained"] += 1
 		result["points_gained"] += POINTS_PER_LEVEL
+	# Умения уровня: проверка после роста уровня (и при restore из сейва).
+	result["skills_unlocked"] = SkillBook.unlock_for_level(self)
 	return result
 
 

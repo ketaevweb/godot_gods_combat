@@ -35,9 +35,42 @@ var sfx_player: AudioStreamPlayer3D = null
 ## Прогресс персонажа (Resource): опыт/уровни/очки характеристик.
 ## Только у игроков (ставит CombatantFactory); у врагов null.
 var progression: CharacterProgression = null
+## Экипировка (weapon/armor/accessory). Пустая у всех бойцов по умолчанию:
+## бонусы 0 — поведение существующих тестов не меняется. Заполняется
+## через equip_from_info/unequip_slot (экран персонажей).
+var equipment: Equipment = Equipment.new()
 ## Базовый max HP до бонуса выносливости (ставит CombatantFactory; фолбэк —
 ## _ready для бойцов, созданных без фабрики).
 var base_max_hp: int = 0
+
+
+## Надеть предмет (dict из Inventory.get_item_info) в слот weapon/armor.
+func equip_from_info(info: Dictionary, slot: String) -> void:
+	equipment.set_slot(slot, info)
+
+
+## Снять предмет слота; возвращает его запись (пустой dict — слот был пуст).
+func unequip_slot(slot: String) -> Dictionary:
+	return equipment.unequip_slot(slot)
+
+
+## Добавить изученные умения в набор действий. Без дублей по display_name
+## (id у ActionData нет — имена в библиотеке уникальны). Возвращает число
+## реально добавленных. Вызывают GameFlow._grant_rewards и _on_quest_completed.
+func apply_unlocked_skills(skills: Array) -> int:
+	var added := 0
+	for skill in skills:
+		if not (skill is ActionData):
+			continue
+		var known := false
+		for a in actions:
+			if a != null and a.display_name == skill.display_name:
+				known = true
+				break
+		if not known:
+			actions.append(skill)
+			added += 1
+	return added
 
 
 func _ready() -> void:
@@ -117,6 +150,9 @@ func reset_defend_flag() -> void:
 
 func take_damage(raw: int) -> int:
 		var dmg := raw
+		# Броня: плоское снижение входящего урона (value/10); без брони — 0.
+		# Пол 1: полностью «отменить» урон броня не может.
+		dmg = maxi(dmg - equipment.armor_damage_reduction(), 1)
 		if is_defending:
 				dmg = maxi(int(round(dmg * rules.defend_damage_multiplier)), 0)
 		var before := hp

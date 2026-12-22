@@ -1,186 +1,98 @@
-[gd_scene format=3 uid="uid://c8xnk2p0k4j1s"]
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/CraftingMenu.gd" id="1_craft"]
+
+[sub_resource type="StyleBoxFlat" id="panel_bg"]
+bg_color = Color(0.12, 0.14, 0.12, 0.95)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.3, 0.5, 0.3, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
 
 [node name="CraftingMenu" type="PanelContainer"]
-anchors_preset = 12
-anchor_right = 1.0
-anchor_bottom = 1.0
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -450.0
+offset_top = -300.0
+offset_right = 450.0
+offset_bottom = 300.0
 grow_horizontal = 2
 grow_vertical = 2
+theme_override_styles/panel = SubResource("panel_bg")
+script = ExtResource("1_craft")
 
 [node name="MarginContainer" type="MarginContainer" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
+layout_mode = 2
 theme_override_constants/margin_left = 20
-theme_override_constants/margin_top = 20
+theme_override_constants/margin_top = 16
 theme_override_constants/margin_right = 20
-theme_override_constants/margin_bottom = 20
+theme_override_constants/margin_bottom = 16
 
 [node name="VBoxContainer" type="VBoxContainer" parent="MarginContainer"]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-
-[node name="Title" type="PanelContainer" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
-size_flags_vertical = 0
+theme_override_constants/separation = 12
 
-[node name="Label" type="Label" parent="MarginContainer/VBoxContainer/Title"]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-text = "Крафтинг"
-horizontal_alignment = 1
+[node name="PlayerInfo" type="HBoxContainer" parent="MarginContainer/VBoxContainer"]
+layout_mode = 2
+theme_override_constants/separation = 24
 
-[node name="HSplitContainer" type="HSplitContainer" parent="MarginContainer/VBoxContainer"]
+[node name="PlayerLevel" type="Label" parent="MarginContainer/VBoxContainer/PlayerInfo"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.6, 1, 0.6, 1)
+text = "Уровень крафта: 1"
+
+[node name="PlayerExp" type="Label" parent="MarginContainer/VBoxContainer/PlayerInfo"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.8, 0.8, 0.8, 1)
+text = "Опыт: 0/150"
+
+[node name="Recipes" type="VBoxContainer" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
 size_flags_vertical = 3
+theme_override_constants/separation = 6
 
-[node name="RecipesPanel" type="PanelContainer" parent="MarginContainer/VBoxContainer/HSplitContainer"]
+[node name="Header" type="Label" parent="MarginContainer/VBoxContainer/Recipes"]
 layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="MarginContainer" type="MarginContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/RecipesPanel"]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_constants/margin_left = 10
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 10
-theme_override_constants/margin_bottom = 10
-
-[node name="Label" type="Label" parent="MarginContainer/VBoxContainer/HSplitContainer/RecipesPanel/MarginContainer"]
-layout_mode = 2
+theme_override_colors/font_color = Color(0.8, 0.8, 0.8, 1)
 text = "Рецепты"
 
-[node name="ScrollContainer" type="ScrollContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/RecipesPanel/MarginContainer"]
+[node name="ScrollContainer" type="ScrollContainer" parent="MarginContainer/VBoxContainer/Recipes"]
 layout_mode = 2
 size_flags_vertical = 3
+horizontal_scroll_mode = 0
 
-[node name="RecipesVBox" type="VBoxContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/RecipesPanel/MarginContainer/ScrollContainer"]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-
-[node name="CraftingPanel" type="PanelContainer" parent="MarginContainer/VBoxContainer/HSplitContainer"]
+[node name="RecipeList" type="VBoxContainer" parent="MarginContainer/VBoxContainer/Recipes/ScrollContainer"]
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_constants/separation = 6
 
-[node name="MarginContainer" type="MarginContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel"]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_constants/margin_left = 10
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 10
-theme_override_constants/margin_bottom = 10
-
-[node name="RecipeInfo" type="PanelContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer"]
+[node name="CraftPanel" type="VBoxContainer" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
-size_flags_vertical = 0
+theme_override_constants/separation = 8
 
-[node name="MarginContainer" type="MarginContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/RecipeInfo"]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_constants/margin_left = 10
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 10
-theme_override_constants/margin_bottom = 10
-
-[node name="RecipeName" type="Label" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/RecipeInfo/MarginContainer"]
+[node name="MaterialsNeeded" type="Label" parent="MarginContainer/VBoxContainer/CraftPanel"]
 layout_mode = 2
 text = "Выберите рецепт"
-horizontal_alignment = 1
 
-[node name="RecipeDescription" type="Label" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/RecipeInfo/MarginContainer"]
+[node name="SuccessRate" type="Label" parent="MarginContainer/VBoxContainer/CraftPanel"]
 layout_mode = 2
 text = ""
-size_flags_vertical = 3
 
-[node name="RecipeRequirements" type="PanelContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer"]
+[node name="CraftButton" type="Button" parent="MarginContainer/VBoxContainer/CraftPanel"]
 layout_mode = 2
-size_flags_vertical = 0
-
-[node name="MarginContainer" type="MarginContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/RecipeRequirements"]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_constants/margin_left = 10
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 10
-theme_override_constants/margin_bottom = 10
-
-[node name="Label" type="Label" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/RecipeRequirements/MarginContainer"]
-layout_mode = 2
-text = "Требуемые материалы:"
-
-[node name="RequirementsVBox" type="VBoxContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/RecipeRequirements/MarginContainer"]
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="CraftButton" type="Button" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer"]
-layout_mode = 2
-size_flags_horizontal = 2
+size_flags_horizontal = 3
+disabled = true
 text = "Создать"
-
-[node name="PlayerInventory" type="PanelContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer"]
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="MarginContainer" type="MarginContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/PlayerInventory"]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_constants/margin_left = 10
-theme_override_constants/margin_top = 10
-theme_override_constants/margin_right = 10
-theme_override_constants/margin_bottom = 10
-
-[node name="Label" type="Label" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/PlayerInventory/MarginContainer"]
-layout_mode = 2
-text = "Ваш инвентарь"
-
-[node name="ScrollContainer" type="ScrollContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/PlayerInventory/MarginContainer"]
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="InventoryVBox" type="VBoxContainer" parent="MarginContainer/VBoxContainer/HSplitContainer/CraftingPanel/MarginContainer/PlayerInventory/MarginContainer/ScrollContainer"]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
 
 [node name="CloseButton" type="Button" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
-size_flags_horizontal = 2
+size_flags_horizontal = 4
 text = "Закрыть"

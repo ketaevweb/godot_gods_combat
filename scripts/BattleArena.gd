@@ -58,12 +58,23 @@ func _setup_scene() -> void:
 
 func _spawn_players() -> void:
 	players.clear()
-	players.append(CombatantFactory.create("Воин", Combatant.Team.PLAYER, Combatant.Row.FRONT, 62, 8, ActionLibrary.warrior_set()))
-	players.append(CombatantFactory.create("Варвар", Combatant.Team.PLAYER, Combatant.Row.FRONT, 55, 6, ActionLibrary.warrior_set()))
-	players.append(CombatantFactory.create("Маг", Combatant.Team.PLAYER, Combatant.Row.BACK, 30, 12, ActionLibrary.mage_set()))
-	players.append(CombatantFactory.create("Лучник", Combatant.Team.PLAYER, Combatant.Row.BACK, 35, 11, ActionLibrary.archer_set()))
+	players.append(_make_player("Воин", "warrior", Combatant.Row.FRONT, 62, 8))
+	players.append(_make_player("Варвар", "warrior", Combatant.Row.FRONT, 55, 6))
+	players.append(_make_player("Маг", "mage", Combatant.Row.BACK, 30, 12))
+	players.append(_make_player("Лучник", "archer", Combatant.Row.BACK, 35, 11))
 	for c in players:
 		add_child(c)
+
+
+## Игрок партии: базовый набор класса (SkillBook) и прогрессия с классом.
+## Умения уровней добавляются в actions при победах
+## (GameFlow._grant_rewards) и за квесты (_on_quest_completed).
+func _make_player(display: String, class_id: String, row: Combatant.Row,
+		hp: int, speed: int) -> Combatant:
+	var c := CombatantFactory.create(display, Combatant.Team.PLAYER, row,
+			hp, speed, SkillBook.base_actions(class_id))
+	c.progression.character_class = class_id
+	return c
 
 
 func _spawn_enemies() -> void:

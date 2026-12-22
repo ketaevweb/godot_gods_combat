@@ -1,10 +1,11 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/ExplorationScene.gd" id="1_scene"]
 [ext_resource type="Script" path="res://scripts/PlayerExploration.gd" id="2_player"]
 [ext_resource type="Script" path="res://scripts/BattleTrigger.gd" id="3_trigger"]
 [ext_resource type="PackedScene" path="res://scenes/BattleArena.tscn" id="4_arena"]
 [ext_resource type="Script" path="res://scripts/GameFlow.gd" id="5_flow"]
+[ext_resource type="Script" path="res://scripts/GameIntegration.gd" id="6_integration"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.4
@@ -55,3 +56,6 @@ auto_start = false
 
 [node name="GameFlow" type="Node" parent="."]
 script = ExtResource("5_flow")
+
+[node name="GameIntegration" type="Node" parent="."]
+script = ExtResource("6_integration")

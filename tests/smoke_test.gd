@@ -57,6 +57,10 @@ func _initialize() -> void:
 		_test_attribute_effects()
 		await _test_character_screen()
 		await _test_progression_persists_across_battles()
+		await _test_save_load_roundtrip()
+		_test_equipment_effects()
+		_test_skills_unlock()
+		await _test_quest_log()
 		# Прокрутка кадров: queue_free последних тестов должен отработать
 		# до выхода, иначе рендер-сервер рапортует об утечках при выходе.
 		for i in range(5):
@@ -1354,6 +1358,9 @@ func _test_progression_persists_across_battles() -> void:
 		# Без лута: тест про XP, а не про ГСЧ.
 		flow.enemy_catalog["brute"]["loot"] = []
 		flow.enemy_catalog["goblin"]["loot"] = []
+		# И без наград квестов: они дали бы 100+ XP и сломали точную
+		# арифметику прогрессии ниже.
+		flow.quest_log.reset_for_tests()
 
 		# Бой 1: одиночный бугай (60 XP). Соседи вне reinforcement_radius —
 		# бой один на один.
@@ -1399,4 +1406,269 @@ func _test_progression_persists_across_battles() -> void:
 						% tracked.progression.experience)
 		check(tracked.progression.attribute_points == 5,
 				"+5 очков за уровень (получено %d)" % tracked.progression.attribute_points)
+		world.queue_free()
+
+
+## Save/Load: полный раунд-трип. Формируем состояние (инвентарь с метаданными,
+## золото, прогрессия, позиция игрока, живой и «зачищенный» патрули),
+## сохраняем, СВОБОДИМ мир целиком, грузим свежий и восстанавливаем сейв —
+## проверяем, что инвентарь, опыт, позиция и патрули совпали. Ловит регресс
+## «сейв пишет заглушку / _apply_save_data ничего не восстанавливает».
+func _test_save_load_roundtrip() -> void:
+		print("\n-- Save/Load: раунд-трип через свежий мир --")
+		var slot := "smoke_roundtrip"
+		var save_path := "user://save_%s.save" % slot
+		if FileAccess.file_exists(save_path):
+				DirAccess.remove_absolute(save_path)
+
+		var world := await _load_world()
+		var flow: GameFlow = world.get_node("GameFlow")
+		var player: PlayerExploration = world.get_node("ExplorationMode/Player")
+		var integration: GameIntegration = world.get_node_or_null("GameIntegration")
+		if integration == null:
+				integration = GameIntegration.new()
+				world.add_child(integration)
+				await physics_frame
+		var save_system: SaveSystem = integration.save_system
+
+		# Состояние: инвентарь с метаданными + золото
+		flow.inventory.clear_inventory()
+		flow.inventory.add_item("iron_sword", 1, "Железный меч",
+				Inventory.ItemType.WEAPON, Inventory.ItemRarity.UNCOMMON, 5, 100)
+		flow.inventory.add_item("goblin_ear", 3, "Ухо гоблина",
+				Inventory.ItemType.MATERIAL, Inventory.ItemRarity.COMMON, 1, 5)
+		flow.inventory.gold = 250
+		# Прогрессия первого игрока с прогрессией
+		var tracked: Combatant = null
+		for c in flow.battle_arena.players:
+				if c.progression != null:
+						tracked = c
+						break
+		check(tracked != null, "save/load: игрок с прогрессией найден")
+		if tracked == null:
+				world.queue_free()
+				return
+		tracked.progression.level = 2
+		tracked.progression.experience = 40
+		tracked.progression.attribute_points = 3
+		tracked.progression.attributes["strength"] = 7
+		# Позиция игрока — спавн (0, 0.9, 8); патруль C отводим в нестандартную
+		# точку; патруль A «зачищаем» (как после победы в GameFlow).
+		var player_pos := player.global_position
+		var patrol_c: PatrolEnemy = world.get_node("ExplorationMode/PatrolEnemies/PatrolC")
+		patrol_c.global_position = Vector3(9, 0, 7)
+		world.get_node("ExplorationMode/PatrolEnemies/PatrolA").queue_free()
+		await physics_frame
+
+		check(save_system.save_game(slot), "save/load: save_game() записал файл")
+
+		# Свежий мир: старый освобождаем сразу (сейв уже на диске); между
+		# мирами обязан пройти кадр (см. _load_world).
+		world.free()
+		await physics_frame
+		var world2 := await _load_world()
+		var flow2: GameFlow = world2.get_node("GameFlow")
+		var player2: PlayerExploration = world2.get_node("ExplorationMode/Player")
+		var integration2: GameIntegration = world2.get_node_or_null("GameIntegration")
+		if integration2 == null:
+				integration2 = GameIntegration.new()
+				world2.add_child(integration2)
+				await physics_frame
+
+		check(integration2.save_system.load_game(slot), "save/load: load_game() прочитал файл")
+
+		# queue_free зачищенного патруля отложен до конца кадра, а игрок после
+		# телепорта дозревает физикой (в мир2 он падает с высоты спавна):
+		# даём миру осесть, только потом проверяем позицию и состав патрулей.
+		for i in range(3):
+				await physics_frame
+
+		check(flow2.inventory.count("iron_sword") == 1
+				and flow2.inventory.count("goblin_ear") == 3,
+				"save/load: инвентарь восстановлен (меч + уши)")
+		var info := flow2.inventory.get_item_info("iron_sword")
+		check(int(info.get("value", 0)) == 100 and int(info.get("weight", 0)) == 5
+				and int(info.get("type", -1)) == Inventory.ItemType.WEAPON,
+				"save/load: метаданные меча не потеряны (value/weight/type)")
+		check(flow2.inventory.gold == 250, "save/load: золото 250")
+		var tracked2: Combatant = null
+		for c in flow2.battle_arena.players:
+				if c.progression != null:
+						tracked2 = c
+						break
+		check(tracked2 != null and tracked2.progression.experience == 40
+				and tracked2.progression.level == 2,
+				"save/load: опыт/уровень прогрессии восстановлены")
+		check(int(tracked2.progression.attributes.get("strength", 5)) == 7,
+				"save/load: атрибут «сила» восстановлен")
+		check(player2.global_position.distance_to(player_pos) < 0.05,
+				"save/load: позиция игрока восстановлена")
+		check(world2.get_node_or_null("ExplorationMode/PatrolEnemies/PatrolA") == null,
+				"save/load: зачищенный PatrolA не восстановился")
+		var pc2: PatrolEnemy = world2.get_node_or_null("ExplorationMode/PatrolEnemies/PatrolC")
+		check(pc2 != null and pc2.global_position.distance_to(Vector3(9, 0, 7)) < 0.5,
+				"save/load: позиция PatrolC восстановлена")
+
+		# Прибрать за собой: слот не должен влиять на следующие прогоны
+		DirAccess.remove_absolute(save_path)
+		world2.queue_free()
+
+
+## Экипировка: оружие даёт плоский бонус урона value/10 в _compute_damage,
+## броня — плоское снижение входящего урона value/10 в take_damage; снятие
+## возвращает предмет и базовые значения. Пустая экипировка → +0/-0.
+func _test_equipment_effects() -> void:
+		print("\n-- Экипировка: бонусы в бою --")
+		var bm := _make_bm(BattleRules.new())
+		var actor := _make_c("Рыцарь", Combatant.Team.PLAYER, Combatant.Row.FRONT,
+				50, 10, ActionLibrary.warrior_set())
+		var target := _make_c("Цель", Combatant.Team.PLAYER, Combatant.Row.FRONT,
+				100, 10, ActionLibrary.goblin_set())
+
+		var attack: ActionData = null
+		for a in actor.actions:
+				if a.type == ActionData.Type.ATTACK:
+						attack = a
+						break
+		check(attack != null, "экипировка: атакующее действие найдено")
+		if attack == null:
+				bm.queue_free()
+				actor.queue_free()
+				target.queue_free()
+				return
+		target.hp = target.max_hp
+
+		var base := bm._compute_damage(actor, attack)
+		check(base == attack.power,
+				"экипировка: без экипировки урон = power (%d)" % base)
+		check(target.take_damage(20) == 20,
+				"экипировка: без брони снимается ровно 20")
+		target.hp = target.max_hp
+
+		actor.equip_from_info(
+				{"id": "iron_sword", "name": "Железный меч", "value": 100},
+				Equipment.SLOT_WEAPON)
+		check(bm._compute_damage(actor, attack) == base + 10,
+				"экипировка: железный меч (value 100) даёт +10 → урон %d"
+						% bm._compute_damage(actor, attack))
+
+		target.equip_from_info(
+				{"id": "chainmail", "name": "Кольчуга", "value": 80},
+				Equipment.SLOT_ARMOR)
+		check(target.take_damage(20) == 12,
+				"экипировка: кольчуга (value 80) снижает урон 20 → 12")
+		target.hp = target.max_hp
+
+		var prev := target.unequip_slot(Equipment.SLOT_ARMOR)
+		check(not prev.is_empty() and String(prev["id"]) == "chainmail",
+				"экипировка: снятие возвращает предмет слота")
+		check(target.take_damage(20) == 20,
+				"экипировка: после снятия брони снова снимается 20")
+
+		bm.queue_free()
+		actor.queue_free()
+		target.queue_free()
+
+
+## Умения (спеллбук): база мага без «Метеора», разблокировка уровнем,
+## применение к бойцу без дублей, чужой класс не получает чужих умений.
+func _test_skills_unlock() -> void:
+		print("\n-- Умения (спеллбук) --")
+		var mage_prog := CharacterProgression.new()
+		mage_prog.character_class = "mage"
+		var base := SkillBook.base_actions("mage")
+		var has_meteor := false
+		var has_fireball := false
+		for a in base:
+				if a.display_name == "Метеор":
+						has_meteor = true
+				if a.display_name == "Огненный шар":
+						has_fireball = true
+		check(has_fireball and not has_meteor,
+				"умения: база мага — «Огненный шар» есть, «Метеора» нет")
+
+		var first := SkillBook.unlock_for_level(mage_prog)
+		check(first.is_empty() and mage_prog.unlocked_skills.is_empty(),
+				"умения: на 1 уровне магу нечего открывать")
+
+		# 300 XP: пороги 100 → 150 → 225 — ровно 3-й уровень.
+		var res := mage_prog.add_experience(300)
+		var learned_names := []
+		for s in res.get("skills_unlocked", []):
+				learned_names.append((s as ActionData).display_name)
+		check(mage_prog.level == 3 and "meteor" in mage_prog.unlocked_skills
+						and learned_names.has("Метеор"),
+				"умения: 300 XP → ур. 3, «Метеор» изучен (получено %s)"
+						% str(learned_names))
+		var nxt := SkillBook.next_locked_skill(mage_prog)
+		check(not nxt.is_empty() and String(nxt["id"]) == "chain_lightning"
+						and int(nxt["level"]) == 4,
+				"умения: следующее для мага — «Цепная молния» (ур. 4)")
+
+		var mage := _make_c("Маг-тест", Combatant.Team.PLAYER, Combatant.Row.BACK,
+				30, 12, base)
+		check(mage.apply_unlocked_skills(res.get("skills_unlocked", [])) == 1,
+				"умения: «Метеор» добавлен в actions бойца")
+		check(mage.apply_unlocked_skills(res.get("skills_unlocked", [])) == 0,
+				"умения: повторное применение не создаёт дублей")
+
+		var warrior_prog := CharacterProgression.new()
+		warrior_prog.character_class = "warrior"
+		warrior_prog.add_experience(300)
+		check("meteor" not in warrior_prog.unlocked_skills
+						and "crushing_strike" in warrior_prog.unlocked_skills,
+				"умения: воин открывает своё, чужое «Метеор» не получает")
+		mage.queue_free()
+
+
+## Квесты: каталог с автоприёмом, события kill/collect/talk, завершение
+## с сигналом, награда через GameFlow в инвентарь партии.
+func _test_quest_log() -> void:
+		print("\n-- Квесты (журнал) --")
+		var log := QuestLog.new()
+		root.add_child(log)
+		await physics_frame
+		check(log.get_quest("sw_watch") != null
+						and log.get_quest("sw_watch").state == Quest.State.ACTIVE,
+				"квесты: каталог построен, стартовый квест активен")
+
+		# kill-квест: первый гоблин двигает цель, второй завершает с сигналом.
+		var done: Array = []
+		log.quest_completed.connect(func(q: Quest): done.append(q.id))
+		log.on_event("kill", "goblin", 1)
+		check(log.get_quest("sw_watch").progress_text().contains("1/2"),
+				"квесты: цель-убийство двинулась (%s)"
+						% log.get_quest("sw_watch").progress_text())
+		var finished := log.on_event("kill", "goblin", 1)
+		check(done.has("sw_watch") and finished.size() == 1
+						and log.get_quest("sw_watch").is_completed(),
+				"квесты: 2-й гоблин завершает квест с сигналом")
+		check(log.on_event("kill", "goblin", 1).is_empty(),
+				"квесты: завершённый квест не срабатывает повторно")
+
+		# collect: уши — независимая цель третьего события.
+		log.on_event("collect", "goblin_ear", 2)
+		check(not log.get_quest("trophy_ears").is_completed(),
+				"квесты: 2 из 3 ушей — квест ещё активен")
+		log.on_event("collect", "goblin_ear", 1)
+		check(log.get_quest("trophy_ears").is_completed(),
+				"квесты: 3-е ухо завершает collect-квест")
+
+		# talk: разговор с кузнецом завершает третий квест.
+		log.on_event("talk", "blacksmith", 1)
+		check(log.get_quest("smith_greeting").is_completed(),
+				"квесты: разговор с кузнецом завершает talk-квест")
+
+		# Мир: журнал живёт на GameFlow, награды приходят в инвентарь партии.
+		var world := await _load_world()
+		var flow: GameFlow = world.get_node("GameFlow")
+		check(flow.quest_log != null
+						and flow.quest_log.get_quest("sw_watch") != null,
+				"квесты: GameFlow владеет журналом с каталогом")
+		var gold_before := flow.inventory.gold
+		var smith := flow.quest_log.get_quest("smith_greeting")
+		flow._on_quest_completed(smith)
+		check(flow.inventory.gold == gold_before + smith.reward_gold,
+				"квесты: награда золотом пришла в инвентарь (+%d)" % smith.reward_gold)
+		log.queue_free()
 		world.queue_free()

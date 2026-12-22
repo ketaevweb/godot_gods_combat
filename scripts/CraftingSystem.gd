@@ -226,6 +226,25 @@ func get_crafting_summary() -> Dictionary:
     }
 
 # Функции для тестирования крафта
+## Метаданные результатов крафта для Inventory-узла (CraftingMenu работает
+## с узлом напрямую): имя/тип/редкость/вес/ценность по item_id результата.
+## Незнакомый id — меню добавит предмет с дефолтами Inventory.add_item.
+const RESULT_ITEMS := {
+    "heal_potion": {"name": "Зелье лечения", "type": Inventory.ItemType.POTION,
+        "rarity": Inventory.ItemRarity.COMMON, "weight": 1, "value": 20},
+    "mana_potion": {"name": "Зелье маны", "type": Inventory.ItemType.POTION,
+        "rarity": Inventory.ItemRarity.UNCOMMON, "weight": 1, "value": 25},
+    "iron_arrow": {"name": "Железная стрела", "type": Inventory.ItemType.CONSUMABLE,
+        "rarity": Inventory.ItemRarity.COMMON, "weight": 1, "value": 8},
+    "steel_ingot": {"name": "Стальной слиток", "type": Inventory.ItemType.MATERIAL,
+        "rarity": Inventory.ItemRarity.UNCOMMON, "weight": 2, "value": 60},
+    "enchanted_weapon": {"name": "Зачарованное оружие", "type": Inventory.ItemType.WEAPON,
+        "rarity": Inventory.ItemRarity.RARE, "weight": 5, "value": 250},
+}
+
+func get_result_item_info(item_id: String) -> Dictionary:
+    return RESULT_ITEMS.get(item_id, {})
+
 func test_crafting(recipe_id: String, test_inventory: Dictionary = {}) -> Dictionary:
     # Тестовая функция для отладки крафта
     var inventory = test_inventory.duplicate(true)

@@ -11,9 +11,17 @@ signal menu_closed
 @onready var materials_needed_label: Label = $MarginContainer/VBoxContainer/CraftPanel/MaterialsNeeded
 @onready var success_rate_label: Label = $MarginContainer/VBoxContainer/CraftPanel/SuccessRate
 @onready var close_button: Button = $MarginContainer/VBoxContainer/CloseButton
+@onready var recipes_list: VBoxContainer = $MarginContainer/VBoxContainer/Recipes/ScrollContainer/RecipeList
+
+## Слоты-рецепты — сцена: иерархия $MarginContainer/HBoxContainer/...
+## существует только у инстанса .tscn (RecipeSlotUI.new() без детей — null).
+const RECIPE_SLOT_SCENE := preload("res://scenes/RecipeSlotUI.tscn")
 
 var crafting_system: CraftingSystem
-var player_inventory: Dictionary = {}
+## Инвентарь партии (Inventory-узел GameFlow): материалы списываются и
+## результат добавляется напрямую в узел — dict-копия и потеря метаданных
+## исключены, weight-limit работает естественно.
+var inventory: Inventory = null
 var selected_recipe: String = ""
 var recipe_data: CraftingSystem.RecipeData = null
 
@@ -30,8 +38,8 @@ func _ready():
     # Загружаем рецепты
     _load_recipes()
 
-func open_crafting(player_inventory: Dictionary):
-    self.player_inventory = player_inventory
+func open_crafting(inv: Inventory):
+    self.inventory = inv
     
     # Обновляем информацию о игроке
     var summary = crafting_system.get_crafting_summary()
@@ -49,17 +57,17 @@ func open_crafting(player_inventory: Dictionary):
 
 func _load_recipes():
     # Очищаем старые элементы
-    for child in recipes_scroll.get_children():
+    for child in recipes_list.get_children():
         if child is RecipeSlotUI:
             child.queue_free()
     
     # Загружаем доступные рецепты
     var available_recipes = crafting_system.get_available_recipes()
     for recipe_id in available_recipes:
-        var recipe = crafting_system.recipes[recipe_id]
-        var slot = RecipeSlotUI.new(recipe)
+        var slot: RecipeSlotUI = RECIPE_SLOT_SCENE.instantiate() as RecipeSlotUI
+        slot.recipe_data = crafting_system.recipes[recipe_id]
         slot.recipe_selected.connect(_on_recipe_selected)
-        recipes_scroll.add_child(slot)
+        recipes_list.add_child(slot)
 
 func _on_recipe_selected(recipe_id: String):
     selected_recipe = recipe_id
@@ -72,15 +80,15 @@ func _update_craft_info():
     if not recipe_data:
         return
     
-    # Проверяем, можно ли крафтить
-    var can_craft_result = crafting_system.can_craft(selected_recipe, player_inventory)
+    # Проверяем, можно ли крафтить (количества — из Inventory-узла)
+    var can_craft_result = crafting_system.can_craft(selected_recipe, _inventory_quantities())
     
     if can_craft_result.success:
         # Показываем необходимые материалы
         var materials_text = "Необходимо:\n"
         for material_id in recipe_data.materials:
             var required = recipe_data.materials[material_id]
-            var available = player_inventory.get(material_id, 0)
+            var available = inventory.count(material_id) if inventory != null else 0
             materials_text += "• %s: %d/%d\n" % [material_id, available, required]
         
         materials_needed_label.text = materials_text
@@ -100,12 +108,18 @@ func _update_craft_info():
         success_rate_label.text = ""
         crafting_button.disabled = true
 
+## Количества предметов из Inventory-узла — для can_craft/craft_item.
+func _inventory_quantities() -> Dictionary:
+    return inventory.get_item_quantities() if inventory != null else {}
+
 func _on_craft_pressed():
     if not selected_recipe:
         return
+    if inventory == null:
+        return
     
     # Проверяем, можно ли крафтить
-    var can_craft_result = crafting_system.can_craft(selected_recipe, player_inventory)
+    var can_craft_result = crafting_system.can_craft(selected_recipe, _inventory_quantities())
     if not can_craft_result.success:
         return
     
@@ -133,11 +147,13 @@ func _on_craft_pressed():
     # Удаляем прогресс бар
     progress_bar.queue_free()
     
-    # Выполняем крафт
-    var result = crafting_system.craft_item(selected_recipe, player_inventory)
+    # Выполняем крафт (снимок количеств; система не мутирует узел сама)
+    var result = crafting_system.craft_item(selected_recipe, _inventory_quantities())
     
     if result.success:
-        # Обновляем инвентарь
+        # Списываем материалы и кладём результат прямо в Inventory-узел
+        for material_id in recipe_data.materials:
+            inventory.remove_item(material_id, int(recipe_data.materials[material_id]))
         _update_inventory(result.result)
         
         # Показываем результат
@@ -156,14 +172,19 @@ func _on_craft_pressed():
     crafting_button.text = "Создать (%.1f сек)" % recipe_data.crafting_time
 
 func _update_inventory(result_item: Dictionary):
-    # Добавляем созданный предмет в инвентарь
-    var item_id = result_item.id
-    var quantity = result_item.quantity
+    # Результат крафта — прямо в Inventory-узел: метаданные из
+    # CraftingSystem.RESULT_ITEMS (незнакомый id — дефолты add_item).
+    var item_id = result_item.get("id", "")
+    var quantity = int(result_item.get("quantity", 1))
+    if item_id == "" or inventory == null:
+        return
     
-    if item_id in player_inventory:
-        player_inventory[item_id] += quantity
+    var info: Dictionary = crafting_system.get_result_item_info(item_id)
+    if info.is_empty():
+        inventory.add_item(item_id, quantity)
     else:
-        player_inventory[item_id] = quantity
+        inventory.add_item(item_id, quantity, String(info["name"]),
+            int(info["type"]), int(info["rarity"]), int(info["weight"]), int(info["value"]))
     
     # Обновляем UI
     _load_recipes()

@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="ActionData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ActionData.gd" id="1_action"]
+
+[resource]
+script = ExtResource("1_action")
+display_name = "Цепная молния"
+ap_cost = 8
+range_type = 1
+type = 1
+power = 32
+projectile = 2

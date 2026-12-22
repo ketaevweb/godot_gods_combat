@@ -11,7 +11,7 @@ signal recipe_selected(recipe_id: String)
 
 var recipe_data: CraftingSystem.RecipeData
 
-func _init(p_recipe_data: CraftingSystem.RecipeData):
+func _init(p_recipe_data: CraftingSystem.RecipeData = null):
     recipe_data = p_recipe_data
     
     # Настройка стиля
@@ -27,6 +27,10 @@ func _ready():
     _load_recipe_info()
 
 func _load_recipe_info():
+    # Сцена инстанцируется без рецепта и заполняется полем до add_child:
+    # без рецепта рисовать нечего (и нечем — recipe_data.name упал бы).
+    if recipe_data == null:
+        return
     name_label.text = recipe_data.name
     level_label.text = "Ур. %d" % recipe_data.required_level
     

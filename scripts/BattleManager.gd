@@ -143,7 +143,8 @@ func _effective_speed(c) -> int:
 ## Урон действия с бонусами атрибутов атакующего (только у игроков есть
 ## прогрессия): сила — ближний ATTACK, ловкость — дальний ATTACK,
 ## интеллект — SPELL. Дефолтные атрибуты (все 5) дают +0 — поведение
-## существующих тестов не меняется.
+## существующих тестов не меняется. Оружие добавляет плоский бонус
+## value/10 (без экипировки — 0).
 func _compute_damage(actor: Combatant, action: ActionData) -> int:
 		var damage := action.power
 		if actor.progression != null:
@@ -153,6 +154,7 @@ func _compute_damage(actor: Combatant, action: ActionData) -> int:
 								damage += (int(actor.progression.attributes.get(attr, 5)) - 5) * 2
 						ActionData.Type.SPELL:
 								damage += (int(actor.progression.attributes.get("intelligence", 5)) - 5) * 2
+		damage += actor.equipment.weapon_damage_bonus()
 		return maxi(damage, 1)
 
 

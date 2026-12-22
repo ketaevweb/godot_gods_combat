@@ -9,11 +9,14 @@ signal item_selected(item_id: String)
 @onready var price_label: Label = $MarginContainer/HBoxContainer/Price
 
 var item_id: String
+## Отображаемое имя (из Inventory.ItemData при работе через Inventory-узел);
+## пусто — берётся из встроенного каталога _get_item_data по item_id.
+var item_name: String = ""
 var quantity: int
 var is_player_item: bool = true
 var item_value: int = 0
 
-func _init(p_item_id: String, p_quantity: int, p_is_player_item: bool = true):
+func _init(p_item_id: String = "", p_quantity: int = 1, p_is_player_item: bool = true):
     item_id = p_item_id
     quantity = p_quantity
     is_player_item = p_is_player_item
@@ -31,9 +34,13 @@ func _ready():
     _load_item_info()
 
 func _load_item_info():
-    # Загружаем данные о предмете
-    var item_data = _get_item_data(item_id)
-    name_label.text = item_data.name
+    # Каталог по id (тип/базовая ценность); имя — явное item_name из
+    # Inventory.ItemData, если задано, иначе из каталога.
+    var item_data := _get_item_data(item_id)
+    var display_name := item_name
+    if display_name == "":
+        display_name = String(item_data.get("name", item_id))
+    name_label.text = display_name
     
     if quantity > 1:
         quantity_label.text = "x%d" % quantity
